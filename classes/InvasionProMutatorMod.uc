@@ -59,7 +59,40 @@ function bool CheckReplacement(Actor Other, out byte bSuperRelevant)
 		bSuperRelevant = 0;
 		return false;
 	}
+	if (Monster(Other) != None)
+		LogOverrunSpawn(Monster(Other));
 	return Super.CheckReplacement(Other, bSuperRelevant);
+}
+
+//WAVE-END DEBUG LOG (bDebugWaveEnd): a monster that spawns after the wave time
+//limit is logged with its spawner (Instigator/Owner) and the nearest monster.
+function LogOverrunSpawn(Monster M)
+{
+	local InvasionProMod G;
+	local Monster N, Nearest;
+	local float D, BestD;
+
+	G = InvasionProMod(Level.Game);
+	if (G == None || !G.bDebugWaveEnd || !G.bWaveInProgress || !G.bWaveTimeLimit || Level.TimeSeconds <= G.WaveEndTime)
+		return;
+
+	BestD = 1000000;
+	foreach DynamicActors(class'Monster', N)
+	{
+		if (N == M || N.Health <= 0)
+			continue;
+		D = VSize(N.Location - M.Location);
+		if (D < BestD)
+		{
+			BestD = D;
+			Nearest = N;
+		}
+	}
+
+	Log("InvasionPro: WaveEnd SPAWN " $ M.Class $ " at " $ M.Location
+		$ " | instigator " $ M.Instigator $ " | owner " $ M.Owner
+		$ " | nearest monster " $ Nearest $ " dist " $ int(BestD)
+		$ " | overdue " $ int(Level.TimeSeconds - G.WaveEndTime), 'InvasionPro');
 }
 
 //Admin toggle for RPG-themed bot team chat: "mutate botchatter"

@@ -25,6 +25,9 @@ var() config array<string> HulkExcludedMonsters; //admin exclude list (class nam
 var() config array<string> NoTeleportMonsters; //never teleport these monsters via the stuck rescue (class names)
 var() config float WaveEndForceKillDelay; //wave time limit grace (secs) before remaining monsters are force-killed, one per second (0 = immediately)
 var float NextWaveEndKillTime;           //earliest time the next wave-end leftover kill may happen (one per second)
+var() config bool bDebugWaveEnd;         //log when the wave time limit passes with the wave still running, and what monsters/controllers remain
+var float NextWaveEndLogTime;            //next time the wave-end stall log may print
+var int WaveEndLoggedWave;               //wave number the wave-end stall log last reset for
 var() config bool bFixAmbientCreatures; //clear bAmbientCreature on spawned monsters so bots will target them
 var() config bool bBotChatter;          //RPG-themed bot team chat; admins toggle with "mutate botchatter"
 var() config float BotChatterChance;    //chance per qualifying kill or teammate down (0..1)
@@ -2381,6 +2384,9 @@ State MatchInProgress
 
 		Super(xTeamGame).Timer();
 
+		if( bDebugWaveEnd )
+			LogWaveEndStall();
+
 		if( bFixAmbientCreatures )
 			ClearAmbientCreatureFlags();
 
@@ -2494,6 +2500,8 @@ State MatchInProgress
 					}
 					if(NumHostileMonsters() <= 0 && !HasWaveEndLeftovers())
 					{
+						if( bDebugWaveEnd && bWaveTimeLimit && Level.TimeSeconds > WaveEndTime )
+							Log("WaveEnd: wave" @ WaveNum @ "ended" @ (Level.TimeSeconds - WaveEndTime) @ "s after its time limit", 'InvasionPro');
 						bWaveInProgress = false;
 						WaveCountDown = 15;
 						WaveNum++;
@@ -2958,6 +2966,81 @@ function bool IsWaveEndLeftover(Monster M)
 	return true;
 }
 
+
+//WAVE-END DEBUG LOG (bDebugWaveEnd): once the wave time limit has passed while
+//the wave is still running, log a summary every 5s and list what remains.
+function LogWaveEndStall()
+{
+	local float Overdue;
+	local int Hostile;
+
+	if ( !bWaveInProgress || !bWaveTimeLimit || Level.TimeSeconds <= WaveEndTime )
+		return;
+
+	if ( WaveEndLoggedWave != WaveNum )
+	{
+		WaveEndLoggedWave = WaveNum;
+		NextWaveEndLogTime = 0;
+	}
+	if ( Level.TimeSeconds < NextWaveEndLogTime )
+		return;
+	NextWaveEndLogTime = Level.TimeSeconds + 5.0;
+
+	Overdue = Level.TimeSeconds - WaveEndTime;
+	Hostile = NumHostileMonsters();
+	Log("WaveEnd STALL: wave" @ WaveNum @ "| time" @ Level.TimeSeconds @ "| WaveEndTime" @ WaveEndTime
+		@ "| overdue" @ Overdue @ "| grace" @ WaveEndForceKillDelay
+		@ "| forceCullActive" @ (Level.TimeSeconds > WaveEndTime + WaveEndForceKillDelay)
+		@ "| NextWaveEndKillTime" @ NextWaveEndKillTime @ "| hostile" @ Hostile
+		@ "| leftovers" @ HasWaveEndLeftovers() @ "| bossWave" @ bBossWave
+		@ "| players" @ GetNumPlayers() @ "| monsters" @ WaveMonsters, 'InvasionPro');
+	DumpWaveEndRemaining();
+}
+
+//Lists every live non-player pawn still counted by the wave, then monsters with no controller.
+function DumpWaveEndRemaining()
+{
+	local Controller C;
+	local Monster M;
+	local int n;
+	local Pawn Driver;
+	local string PRIName;
+
+	for ( C = Level.ControllerList; C != None; C = C.NextController )
+	{
+		if ( C.Pawn == None || C.Pawn.Health <= 0 || C.IsA('PlayerController') )
+			continue;
+		n++;
+		if ( n > 25 )
+		{
+			Log("WaveEnd STALL: more remaining controllers not listed", 'InvasionPro');
+			break;
+		}
+		Driver = None;
+		if ( Vehicle(C.Pawn) != None )
+			Driver = Vehicle(C.Pawn).Driver;
+		PRIName = "";
+		if ( C.PlayerReplicationInfo != None )
+			PRIName = C.PlayerReplicationInfo.PlayerName;
+		Log("WaveEnd STALL remaining: controller" @ string(C.Class) @ "| bDeleteMe" @ C.bDeleteMe
+			@ "| monsterCtrl" @ IsMonsterController(C) @ "| PRI" @ PRIName
+			@ "| pawn" @ string(C.Pawn.Class) @ "| health" @ C.Pawn.Health
+			@ "| pawnPointsBack" @ (C.Pawn.Controller == C) @ "| driver" @ (Driver != None)
+			@ "| location" @ C.Pawn.Location @ "| unseenFor" @ (Level.TimeSeconds - C.LastSeenTime), 'InvasionPro');
+	}
+
+	n = 0;
+	foreach DynamicActors(class'Monster', M)
+	{
+		if ( !IsWaveEndLeftover(M) )
+			continue;
+		n++;
+		if ( n > 25 )
+			break;
+		Log("WaveEnd STALL remaining: controllerless monster" @ string(M.Class) @ "| health" @ M.Health
+			@ "| location" @ M.Location, 'InvasionPro');
+	}
+}
 
 //WAVE-END LEFTOVER SWEEP (2026-08-19): monsters whose controller is gone
 //(destroyed mid-fight, never possessed, embedded after a bad snap) are

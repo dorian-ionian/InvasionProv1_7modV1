@@ -29,7 +29,7 @@ var class<Monster> VehicleMonsterClass; // resolved at runtime
 //so the link gun can't heal them and players can still damage them.
 function bool IsVehicleMonsterShell(Vehicle V)
 {
-	return (V != None && Left(string(V.Class.Name), 16) ~= "VehicleMonsterVeh");
+	return (V != None && Left(string(V.Class.Name), 17) ~= "VehicleMonsterVeh");
 }
 
 //True if P was summoned by a friendly (pet) monster, directly or through its Owner chain

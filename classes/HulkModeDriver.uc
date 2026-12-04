@@ -108,7 +108,7 @@ function ApplyHulk(Monster M)
 	M.GroundSpeed = M.default.GroundSpeed * G.HulkSpeedMult;
 	M.WaterSpeed  = M.default.WaterSpeed * G.HulkSpeedMult;
 	M.AirSpeed    = M.default.AirSpeed * G.HulkSpeedMult;
-	M.JumpZ       = M.default.JumpZ * G.HulkSpeedMult;
+	//JumpZ stays at default: AI step/ledge hops use it, so boosting it made enraged monsters hop
 
 	//health: scale current AND max by the same factor
 	NewMax = M.default.HealthMax * G.HulkHealthMult;

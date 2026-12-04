@@ -46,6 +46,7 @@ var() config float SpawnBySkillPenalty; //how hard kill rate lowers weight: rate
 var() config int SpawnBySkillDamagePerKill; //damage dealt that counts as one kill in the spawn rate
 var() config float SpawnBySkillDecayPercent; //percent of NumSpawns, NumKills and NumDamage removed at each wave start (0 = no decay)
 var() config bool bAdaptiveMonsterScore; //monster score rises with its lifetime kill/damage rate; when on, MonsterTable NewScoreAward is ignored for spawned monsters
+var() config bool bSpawnMonstersByChance; //random spawns weighted by each MonsterTable row's chance (0 = never); overrides bSpawnBySkill; all-zero falls back to uniform
 var() config int AdaptiveMonsterBaseScore; //score for monsters with no performance data, and the base the rate adds to (replaces NewScoreAward when adaptive is on)
 var() config float AdaptiveMonsterScoreScale; //how much the performance rate raises the score: score = base + base * scale * rate
 var() config int AdaptiveMonsterMaxScore; //cap on the adaptive score
@@ -3189,7 +3190,27 @@ function ApplyAdaptiveMonsterScore(Monster M)
     }
 }
 
-//Random monster table index. Uniform unless bSpawnBySkill is on.
+//Random monster table index by chance column. Falls back to uniform if no row has a chance above 0.
+function int PickSpawnTableIndexByChance(int Len)
+{
+    local int i, Total, Roll, Acc;
+
+    for(i = 0; i < Len; i++)
+        Total += Max(0, class'InvasionProMonsterTable'.default.MonsterTable[i].chance);
+    if(Total < 1)
+        return Rand(Len);
+
+    Roll = Rand(Total);
+    for(i = 0; i < Len; i++)
+    {
+        Acc += Max(0, class'InvasionProMonsterTable'.default.MonsterTable[i].chance);
+        if(Roll < Acc)
+            return i;
+    }
+    return Len - 1;
+}
+
+//Random monster table index. Uniform unless bSpawnMonstersByChance or bSpawnBySkill is on.
 function int PickSpawnTableIndex()
 {
     local int i, Total, Roll, Acc, Len;
@@ -3197,6 +3218,8 @@ function int PickSpawnTableIndex()
     Len = class'InvasionProMonsterTable'.default.MonsterTable.Length;
     if(Len < 1)
         return 0;
+    if(bSpawnMonstersByChance)
+        return PickSpawnTableIndexByChance(Len);
     if(!bSpawnBySkill)
         return Rand(Len);
 
@@ -5060,6 +5083,7 @@ defaultproperties
      SpawnBySkillPenalty=10.000000
      SpawnBySkillDamagePerKill=10
      SpawnBySkillDecayPercent=10.000000
+     bSpawnMonstersByChance=False
      bAdaptiveMonsterScore=False
      AdaptiveMonsterBaseScore=5
      AdaptiveMonsterScoreScale=1.000000

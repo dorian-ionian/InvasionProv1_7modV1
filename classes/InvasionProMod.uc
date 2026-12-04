@@ -287,7 +287,7 @@ event PreBeginPlay()
 	for(i=0;i<class'InvasionProConfigs'.default.Bosses.Length;i++)
 	{
 		IGI.AddBossInfo(i, class'InvasionProConfigs'.default.Bosses[i].BossMonsterName, class'InvasionProConfigs'.default.Bosses[i].BossGibSizeMultiplier, class'InvasionProConfigs'.default.Bosses[i].BossGibMultiplier);
-		if(!class'InvasionProConfigs'.default.Bosses[i].bSetup)
+		if(!class'InvasionProConfigs'.default.Bosses[i].bSetup && class'InvasionProConfigs'.default.Bosses[i].BossMonsterName != "")
 		{
 			M = class<Monster>(DynamicLoadObject(class'InvasionProConfigs'.default.Bosses[i].BossMonsterName, class'Class',true));
 			if(M != None)

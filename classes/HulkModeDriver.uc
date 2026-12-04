@@ -108,7 +108,7 @@ function ApplyHulk(Monster M)
 	M.GroundSpeed = M.default.GroundSpeed * G.HulkSpeedMult;
 	M.WaterSpeed  = M.default.WaterSpeed * G.HulkSpeedMult;
 	M.AirSpeed    = M.default.AirSpeed * G.HulkSpeedMult;
-	//JumpZ stays at default: AI step/ledge hops use it, so boosting it made enraged monsters hop
+	M.JumpZ       = M.default.JumpZ * G.HulkSpeedMult;
 
 	//health: scale current AND max by the same factor
 	NewMax = M.default.HealthMax * G.HulkHealthMult;
@@ -357,13 +357,14 @@ function SnapToFloor(int i)
 		//face/geometry (embedded -> stuck + undamageable + PlayerCanSeeMe()
 		//=true so the wave-end cull never kills it). The v8 clamp at 40
 		//still embedded pawns on steps/ledges with drops under 40 units.
-		//Small corrections fix the -4 below-floor sink and the 2.15 walking
-		//bumps without teleports.
-		if ( Gap > 0.1 && Gap <= 10.0 )
+		//Small corrections fix the -4 below-floor sink. Gaps under 2.5 are
+		//the normal walking bob and are left alone: correcting them every
+		//tick teleported the pawn up and down and looked like hopping.
+		if ( Gap > 2.5 && Gap <= 10.0 )
 		{
 			M.SetLocation( M.Location + vect(0,0,1) * Gap );
 		}
-		else if ( Gap < -0.1 && Gap >= -10.0 )
+		else if ( Gap < -2.5 && Gap >= -10.0 )
 		{
 			M.SetLocation( M.Location + vect(0,0,1) * Gap );
 		}

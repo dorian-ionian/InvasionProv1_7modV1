@@ -9,7 +9,7 @@ var() config bool bDisplayWaveTime;  //toggle for the wave-time readout (User.in
 var() config float WaveTimePosX;     //screen fraction (0-1) for the readout X - default lines up with the necro digits
 var() config float WaveTimePosY;     //screen fraction (0-1) for the readout Y - default sits just below the digits
 var float NextGibScanTime;           //level time of the next scan for newly spawned gibs
-var Actor NewGibs[64];               //gibs scaled in the current scan, given extra copies after the scan
+var Actor NewGibs[128];              //visible gibs scaled in the current scan, given extra copies after the scan
 var int NewGibCount;                 //used entries in NewGibs
 var InvasionProWaveTimer WaveTimer;  //cached client copy of the replicated carrier
 var Font WaveTimeFont;               //cached Font'UT2003Fonts.FontEurostile24' (24px - matches the counter digits)
@@ -148,21 +148,21 @@ simulated event PostRender( canvas Canvas )
 	if( Level.TimeSeconds >= NextGibScanTime )
 	{
 		NextGibScanTime = Level.TimeSeconds + 0.5;
-		ScaleLesserGibs();
+		ScaleGibs();
 	}
 }
 
-//Only the Lesser gib pieces are scaled: the parent gibs are hidden. Scaling
+//Every XEffects.Gib actor is scaled, whatever spawned it: InvasionPro gibs,
+//stock gibs and custom gib groups. Hidden parent gibs are scaled but get no
+//extra copies, because they already spawn their own lesser pieces. Scaling
 //and extra copies happen on clients and standalone games only, so listen and
 //dedicated servers never change the replicated gibs. Each gib is tagged once
 //after it is scaled; the extra copies are tagged when they are spawned.
-simulated function ScaleLesserGibs()
+simulated function ScaleGibs()
 {
 	local float F;
 	local int Amount, i;
-	local InvasionProGibOrganicLesser GL;
-	local InvasionProAlienGibOrganicLesser AL;
-	local InvasionProMetalGibOrganicLesser ML;
+	local Gib G;
 
 	if( Level.NetMode != NM_Client && Level.NetMode != NM_Standalone )
 	{
@@ -177,17 +177,9 @@ simulated function ScaleLesserGibs()
 	}
 
 	NewGibCount = 0;
-	foreach DynamicActors(class'InvasionProv1_7.InvasionProGibOrganicLesser', GL)
+	foreach DynamicActors(class'XEffects.Gib', G)
 	{
-		ScaleOneGib(GL, F);
-	}
-	foreach DynamicActors(class'InvasionProv1_7.InvasionProAlienGibOrganicLesser', AL)
-	{
-		ScaleOneGib(AL, F);
-	}
-	foreach DynamicActors(class'InvasionProv1_7.InvasionProMetalGibOrganicLesser', ML)
-	{
-		ScaleOneGib(ML, F);
+		ScaleOneGib(G, F);
 	}
 
 	//Extra copies are spawned after the iteration: spawning inside DynamicActors can crash the client.
@@ -209,7 +201,7 @@ simulated function ScaleOneGib(Actor G, float F)
 	}
 	G.Tag = 'IPGibSized';
 	G.SetDrawScale(G.DrawScale * F);
-	if( NewGibCount < 64 )
+	if( !G.bHidden && NewGibCount < 128 )
 	{
 		NewGibs[NewGibCount] = G;
 		NewGibCount++;

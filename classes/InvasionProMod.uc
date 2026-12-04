@@ -4518,6 +4518,8 @@ local float R, H, GroundZ;
 local int i;
 local vector Dir;
 local SVehicleFactory F;
+local Pawn P;
+local vector Offset;
 
 if ( N == None )
 return false;
@@ -4533,6 +4535,18 @@ if ( bVehicle )
 {
 if ( N.PhysicsVolume != None && N.PhysicsVolume.bWaterVolume )
 return false;
+
+//NO PAWN IN THE HULL: a vehicle spawned over a player or bot crushes it.
+//Reject the spot if any live pawn overlaps the hull cylinder plus a margin.
+foreach CollidingActors(class'Pawn', P, FMax(R, H) + 250, Spot)
+{
+if ( P == None || P.bDeleteMe || P.Health <= 0 )
+continue;
+Offset = P.Location - Spot;
+Offset.Z = 0;
+if ( VSize(Offset) < R + P.CollisionRadius + 60 && Abs(P.Location.Z - Spot.Z) < H + P.CollisionHeight + 60 )
+return false;
+}
 
 //NO VEHICLE FACTORY NEARBY (v24, 2026-08-09): spawning on top of a
 //map-placed ONS factory means the factory's next respawn materializes

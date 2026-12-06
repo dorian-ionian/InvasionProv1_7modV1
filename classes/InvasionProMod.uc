@@ -4535,117 +4535,236 @@ function bool PlayerCanReallySeeMe(Actor A)
 
 
 //for monsters only so far/blue team
-//Vehicle-aware spawn spot check (2026-08-09): collision probe must fit at
-//the nav point (sized to the actual VEHICLE for vehicle monsters), and for
-//vehicle monsters the spot needs solid ground below (no cliff drops - the
-//tank death loop) and must not be in water (wheeled/tread craft sink).
-function bool MonsterSpawnSpot(NavigationPoint N, float ProbeHeight, bool bVehicle)
+//=====================================================================
+// VEHICLE MONSTER SPAWN CHECKS. InvasionProMod is the single owner.
+// VehicleMonster asks FindVehicleSpot where its vehicle spawns, and
+// GetCollisionPlayerStart asks it (origin only) which nav points can host
+// a vehicle monster, so pawn selection and vehicle placement use one rule.
+//=====================================================================
+
+//Pawn probe for GetCollisionPlayerStart. Vehicle monsters also need their
+//vehicle to fit at the nav point and must not stand in water.
+function bool MonsterSpawnSpot(NavigationPoint N, float ProbeHeight, bool bVehicle, class<Actor> VehicleVC)
 {
-local vector HL, HN, Spot;
-local Actor Hit;
-local float R, H, GroundZ;
-local int i;
-local vector Dir;
-local SVehicleFactory F;
-local Pawn P;
-local vector Offset;
+local vector Spot, Unused;
 
 if ( N == None )
 return false;
 
-R = CollisionTestActor.CollisionRadius;
-H = CollisionTestActor.CollisionHeight;
 Spot = N.Location + (ProbeHeight - N.CollisionHeight) * vect(0,0,1);
-
 if ( !CollisionTestActor.SetLocation(Spot) )
 return false;
 
-if ( bVehicle )
-{
+if ( !bVehicle )
+return true;
 if ( N.PhysicsVolume != None && N.PhysicsVolume.bWaterVolume )
 return false;
+return FindVehicleSpot(VehicleVC, N.Location, None, true, Unused);
+}
 
-//NO PAWN IN THE HULL: a vehicle spawned over a player or bot crushes it.
-//Reject the spot if any live pawn overlaps the hull cylinder plus a margin.
-foreach CollidingActors(class'Pawn', P, FMax(R, H) + 250, Spot)
+//Hull sizes per vehicle class name. Stock ONS vehicles have tiny script
+//collision cylinders (the Leviathan is 260x60) while the real hull is the
+//karma body, which script cannot query, so this table gives the generous
+//hull. VC None = generic size for a vehicle monster with no shell class.
+static function VehicleHullSize(class<Actor> VC, out float R, out float H)
 {
-if ( P == None || P.bDeleteMe || P.Health <= 0 )
+local string N;
+
+if ( VC == None )
+{
+R = 220;
+H = 140;
+return;
+}
+R = VC.default.CollisionRadius;
+H = VC.default.CollisionHeight;
+N = string(VC.Name);
+if ( InStr(N, "Leviathan") >= 0 || InStr(N, "MobileAssault") >= 0 )
+{ R = FMax(R, 950); H = FMax(H, 420); }
+else if ( InStr(N, "TC1200") >= 0 || InStr(N, "GenericSD") >= 0 )
+{ R = FMax(R, 600); H = FMax(H, 320); }
+else if ( InStr(N, "HoverTank") >= 0 )   // Goliath + Ion Tank share the chassis
+{ R = FMax(R, 550); H = FMax(H, 280); }
+else if ( InStr(N, "ShockTank") >= 0 )
+{ R = FMax(R, 520); H = FMax(H, 280); }
+else if ( InStr(N, "Artillery") >= 0 )   // SPMA
+{ R = FMax(R, 450); H = FMax(H, 260); }
+else if ( InStr(N, "PRV") >= 0 )          // Hellbender (before "RV")
+{ R = FMax(R, 480); H = FMax(H, 220); }
+else if ( InStr(N, "DualAttackCraft") >= 0 )
+{ R = FMax(R, 450); H = FMax(H, 160); }
+else if ( InStr(N, "AttackCraft") >= 0 )
+{ R = FMax(R, 340); H = FMax(H, 140); }
+else if ( InStr(N, "Bomber") >= 0 )
+{ R = FMax(R, 420); H = FMax(H, 160); }
+else if ( InStr(N, "HoverBike") >= 0 )   // Manta
+{ R = FMax(R, 220); H = FMax(H, 90); }
+else if ( InStr(N, "RV") >= 0 )           // Scorpion
+{ R = FMax(R, 210); H = FMax(H, 90); }
+}
+
+//Spot where a vehicle of class VC spawns, searched from Origin. Tries
+//Origin, then (unless bOriginOnly) every PlayerStart, at three relaxation
+//levels: strict first, then looser. Spot is the hull bottom placed on the
+//floor below the candidate. Returns false when nothing fits.
+function bool FindVehicleSpot(class<Actor> VC, vector Origin, Pawn IgnorePawn, bool bOriginOnly, out vector Spot)
+{
+local PlayerStart PS;
+local vector Cand;
+local int i;
+local float SideF, CeilF, FlatTol, R, H;
+
+Spot = Origin;
+VehicleHullSize(VC, R, H);
+
+for ( i = 0; i < 3; i++ )
+{
+if ( i == 0 )      { SideF = 1.2; CeilF = 1.5; FlatTol = 150; }
+else if ( i == 1 ) { SideF = 1.0; CeilF = 1.3; FlatTol = 200; }
+else               { SideF = 0.5; CeilF = 1.0; FlatTol = 200; }
+
+Cand = VehicleSpawnSpot(Origin, H);
+if ( VehicleSpotOK(VC, Cand, SideF, CeilF, FlatTol, i, IgnorePawn) )
+{
+Spot = Cand;
+return true;
+}
+if ( bOriginOnly )
 continue;
-Offset = P.Location - Spot;
-Offset.Z = 0;
-if ( VSize(Offset) < R + P.CollisionRadius + 60 && Abs(P.Location.Z - Spot.Z) < H + P.CollisionHeight + 60 )
-return false;
-}
 
-//NO VEHICLE FACTORY NEARBY (v24, 2026-08-09): spawning on top of a
-//map-placed ONS factory means the factory's next respawn materializes
-//a stock vehicle inside ours - two karma bodies = pinned jitter +
-//instant destruction ("spontaneously destroyed" on ONS maps).
-foreach AllActors(class'SVehicleFactory', F)
-if ( F != None && !F.bDeleteMe && VSize(F.Location - Spot) < R + 250 )
-return false;
-
-//GROUND MUST BE CLOSE BELOW (2026-08-09 v3): was within H+100 of the base -
-//still let big craft perch on ledges they then fell off. Ground must sit
-//within 250u of the vehicle's base (probe bottom = Spot.Z - H).
-//FOOTPRINT (v4, 2026-08-09): center + 4 cardinal samples at 0.65x radius
-//must all be solid AND FLAT (150u spread) - big craft otherwise spawn on
-//cliff edges/ledges and the karma body settles tilted or embedded.
-Hit = Trace(HL, HN, Spot - vect(0,0,1000), Spot, false);
-if ( Hit == None || HN.Z < 0.5 )
-return false;
-if ( (Spot.Z - HL.Z) > H + 250 )
-return false;
-GroundZ = HL.Z;
-for ( i = 0; i < 4; i++ )
+foreach AllActors(class'PlayerStart', PS)
 {
-Dir = vect(1,0,0);
-if ( i == 1 ) Dir = vect(0,1,0);
-else if ( i == 2 ) Dir = vect(-1,0,0);
-else Dir = vect(0,-1,0);
-Hit = Trace(HL, HN, Spot + Dir * R * 0.65 - vect(0,0,1000), Spot + Dir * R * 0.65, false);
-if ( Hit == None || HN.Z < 0.5 )
-return false;
-if ( Abs(HL.Z - GroundZ) > 150 )
+if ( PS == None )
+continue;
+Cand = VehicleSpawnSpot(PS.Location, H);
+if ( VehicleSpotOK(VC, Cand, SideF, CeilF, FlatTol, i, IgnorePawn) )
+{
+Spot = Cand;
+return true;
+}
+}
+}
 return false;
 }
 
-//CEILING CLEARANCE (v3): nothing within 2.0x the vehicle's height above -
-//tall craft (Leviathan) embedded their turrets under low ceilings even
-//when the center probe passed.
-if ( !FastTrace(Spot + H * vect(0,0,2.0), Spot) )
+//Vehicle spawn centre for a candidate at P: the hull bottom (centre minus
+//HullH, CollisionHeight is a half-height) sits 2u above the floor found
+//straight below P. Returns P unchanged when there is no floor, so the
+//fit checks reject it.
+function vector VehicleSpawnSpot(vector P, float HullH)
+{
+local vector HitLoc, HitNorm, R;
+
+if ( Trace(HitLoc, HitNorm, P - vect(0,0,2000), P, false) == None )
+return P;
+R = P;
+R.Z = HitLoc.Z + HullH + 2;
+return R;
+}
+
+//Fit at the given tolerances, then the clearance check (margin 50u strict,
+//0u at the relaxed levels).
+function bool VehicleSpotOK(class<Actor> VC, vector Spot, float SideF, float CeilF, float FlatTol, int Level, Pawn IgnorePawn)
+{
+if ( !VehicleFits(VC, Spot, SideF, CeilF, FlatTol) )
+return false;
+if ( Level == 0 )
+return VehicleSpotClear(VC, Spot, 50, IgnorePawn);
+return VehicleSpotClear(VC, Spot, 0, IgnorePawn);
+}
+
+//True when no other vehicle, vehicle factory or live pawn occupies the hull.
+//Spawning on a vehicle or factory puts two karma bodies in one space, and a
+//vehicle spawned over a player or bot crushes it. IgnorePawn is the monster
+//being spawned (it is still in place when its vehicle is picked).
+function bool VehicleSpotClear(class<Actor> VC, vector Loc, float Margin, Pawn IgnorePawn)
+{
+local Vehicle V;
+local SVehicleFactory F;
+local Pawn P;
+local vector Offset;
+local float R, H;
+
+//Distance checks use the REAL hull radius (see VehicleHullSize).
+VehicleHullSize(VC, R, H);
+foreach AllActors(class'Vehicle', V)
+if ( V != None && !V.bDeleteMe && VSize(V.Location - Loc) < R + V.CollisionRadius + Margin )
+return false;
+foreach AllActors(class'SVehicleFactory', F)
+if ( F != None && !F.bDeleteMe && VSize(F.Location - Loc) < R + 200 )
 return false;
 
-//SIDE CLEARANCE (v3/v4): nothing within 1.6x the vehicle's radius at
-//center height in 4 cardinal directions + 1.2x in the 4 diagonal corners
-//- the vehicle's footprint is wider than the nav point, so walls beside
-//the spot embedded the hull.
+foreach CollidingActors(class'Pawn', P, FMax(R, H) + 250, Loc)
+{
+if ( P == None || P == IgnorePawn || P.bDeleteMe || P.Health <= 0 )
+continue;
+Offset = P.Location - Loc;
+Offset.Z = 0;
+if ( VSize(Offset) < R + P.CollisionRadius + 60 && Abs(P.Location.Z - Loc.Z) < H + P.CollisionHeight + 60 )
+return false;
+}
+return true;
+}
+
+//Fit for a vehicle of class VC centred at Loc: ceiling, side and ground
+//checks at the given tolerances. Ground must be solid, flat and close below
+//the hull, so big craft do not settle tilted or embedded on ledges.
+function bool VehicleFits(class<Actor> VC, vector Loc, float SideFactor, float CeilFactor, float FlatTol)
+{
+local float H, R;
+local int i;
+local vector Dir, HL, HN;
+local Actor Hit;
+local float GroundZ;
+
+VehicleHullSize(VC, R, H);
+
+//Ceiling: nothing blocking within CeilFactor x half-height above center
+//(1.0 = the vehicle's real top).
+if ( !FastTrace(Loc + H * CeilFactor * vect(0,0,1), Loc) )
+return false;
+
+//Sides: nothing blocking at SideFactor x radius in 8 directions (the
+//diagonal corners of a big vehicle clip walls a cardinal-only check misses).
 for ( i = 0; i < 8; i++ )
 {
-Dir = vect(1,0,0);
-if ( i == 1 ) Dir = vect(0,1,0);
+if ( i == 0 ) Dir = vect(1,0,0);
+else if ( i == 1 ) Dir = vect(0,1,0);
 else if ( i == 2 ) Dir = vect(-1,0,0);
 else if ( i == 3 ) Dir = vect(0,-1,0);
 else if ( i == 4 ) Dir = vect(1,1,0);
 else if ( i == 5 ) Dir = vect(-1,1,0);
 else if ( i == 6 ) Dir = vect(-1,-1,0);
-else if ( i == 7 ) Dir = vect(1,-1,0);
+else Dir = vect(1,-1,0);
 Dir = Normal(Dir);
-if ( i < 4 )
-{
-if ( !FastTrace(Spot + Dir * R * 1.6, Spot) )
+if ( !FastTrace(Loc + Dir * R * SideFactor, Loc) )
 return false;
 }
-else
-{
-if ( !FastTrace(Spot + Dir * R * 1.2, Spot) )
+
+//Ground at centre: solid, within H+FlatTol below the centre, and not above
+//the hull bottom (embedded).
+Hit = Trace(HL, HN, Loc - vect(0,0,1000), Loc, false);
+if ( Hit == None || HN.Z < 0.5 || (Loc.Z - H - HL.Z) > FlatTol || (HL.Z - (Loc.Z - H)) > 40 )
 return false;
-}
-}
+GroundZ = HL.Z;
+
+//Footprint: 4 cardinal samples at 0.65x radius, solid, flat, not embedded.
+for ( i = 0; i < 4; i++ )
+{
+if ( i == 0 ) Dir = vect(1,0,0);
+else if ( i == 1 ) Dir = vect(0,1,0);
+else if ( i == 2 ) Dir = vect(-1,0,0);
+else Dir = vect(0,-1,0);
+Hit = Trace(HL, HN, Loc + Dir * R * 0.65 - vect(0,0,1000), Loc + Dir * R * 0.65, false);
+if ( Hit == None || HN.Z < 0.5 )
+return false;
+if ( Abs(HL.Z - GroundZ) > FlatTol || (HL.Z - (Loc.Z - H)) > 40 )
+return false;
 }
 
 return true;
 }
+
 function NavigationPoint GetCollisionPlayerStart(Controller Player, byte inTeam, string IncomingName, int Switch)
 {
 	local array<NavigationPoint> MonsterSpawnLocs;
@@ -4666,56 +4785,17 @@ local class<Actor> ShellClass;
 		if(A != None)
 		{
 			Counter = 0;
-			//VEHICLE MONSTER PROBE (2026-08-09): the monster PAWN is small, but
-//the vehicle it drives (Leviathan, tanks...) is huge - probing with
-//the pawn size let vehicles spawn embedded/oversized. Load the
-//matching vehicle SHELL (VehicleMonsterVeh<Name>) and probe with ITS
-//collision size so the actual vehicle fits at the spawn point.
+			//Vehicle monsters: the pawn is small but its vehicle is huge, so the
+			//probe uses the vehicle hull from VehicleHullSize. ShellClass is the
+			//matching VehicleMonsterVeh<Name>; None means the generic size.
 ProbeRadius = A.default.CollisionRadius;
 ProbeHeight = A.default.CollisionHeight;
 bVehicleMonster = ( Left(string(A.Name), 14) == "VehicleMonster" );
+ShellClass = None;
 if ( bVehicleMonster )
 {
 ShellClass = class<Actor>(DynamicLoadObject("VehicleMonstersV1.VehicleMonsterVeh" $ Mid(string(A.Name), 14), class'Class', true));
-if ( ShellClass != None )
-{
-ProbeRadius = ShellClass.default.CollisionRadius;
-ProbeHeight = ShellClass.default.CollisionHeight;
-//v25 REAL HULL SIZES: stock ONS collision cylinders are tiny (Leviathan =
-//260x60) vs the karma hull - probe with the generous hull table or huge
-//vehicles "fit" everywhere and embed. Matches VehicleMonster.VehicleHullSize
-//(which the mod cannot compile-time reference - runtime class name match).
-if ( InStr(string(ShellClass.Name), "Leviathan") >= 0 || InStr(string(ShellClass.Name), "MobileAssault") >= 0 )
-{ ProbeRadius = FMax(ProbeRadius, 950); ProbeHeight = FMax(ProbeHeight, 420); }
-else if ( InStr(string(ShellClass.Name), "TC1200") >= 0 || InStr(string(ShellClass.Name), "GenericSD") >= 0 )
-{ ProbeRadius = FMax(ProbeRadius, 600); ProbeHeight = FMax(ProbeHeight, 320); }
-else if ( InStr(string(ShellClass.Name), "HoverTank") >= 0 )
-{ ProbeRadius = FMax(ProbeRadius, 550); ProbeHeight = FMax(ProbeHeight, 280); }
-else if ( InStr(string(ShellClass.Name), "ShockTank") >= 0 )
-{ ProbeRadius = FMax(ProbeRadius, 520); ProbeHeight = FMax(ProbeHeight, 280); }
-else if ( InStr(string(ShellClass.Name), "Artillery") >= 0 )
-{ ProbeRadius = FMax(ProbeRadius, 450); ProbeHeight = FMax(ProbeHeight, 260); }
-else if ( InStr(string(ShellClass.Name), "PRV") >= 0 )
-{ ProbeRadius = FMax(ProbeRadius, 480); ProbeHeight = FMax(ProbeHeight, 220); }
-else if ( InStr(string(ShellClass.Name), "DualAttackCraft") >= 0 )
-{ ProbeRadius = FMax(ProbeRadius, 450); ProbeHeight = FMax(ProbeHeight, 160); }
-else if ( InStr(string(ShellClass.Name), "AttackCraft") >= 0 )
-{ ProbeRadius = FMax(ProbeRadius, 340); ProbeHeight = FMax(ProbeHeight, 140); }
-else if ( InStr(string(ShellClass.Name), "Bomber") >= 0 )
-{ ProbeRadius = FMax(ProbeRadius, 420); ProbeHeight = FMax(ProbeHeight, 160); }
-else if ( InStr(string(ShellClass.Name), "HoverBike") >= 0 )
-{ ProbeRadius = FMax(ProbeRadius, 220); ProbeHeight = FMax(ProbeHeight, 90); }
-else if ( InStr(string(ShellClass.Name), "RV") >= 0 )
-{ ProbeRadius = FMax(ProbeRadius, 210); ProbeHeight = FMax(ProbeHeight, 90); }
-}
-else
-{
-//No matching shell (TC-1200's pawn is VehicleMonsterScorpionSD
-//but its shell is VehicleMonsterVehTC1200) - use a generous
-//generic vehicle size.
-ProbeRadius = FMax(ProbeRadius, 220.0);
-ProbeHeight = FMax(ProbeHeight, 140.0);
-}
+VehicleHullSize(ShellClass, ProbeRadius, ProbeHeight);
 }
 CollisionTestActor.SetCollisionSize(ProbeRadius, ProbeHeight);
 			CollisionTestActor.SetCollision(true,true,true);
@@ -4725,20 +4805,20 @@ CollisionTestActor.SetCollisionSize(ProbeRadius, ProbeHeight);
 				{
 					if(Door(N) == None && FlyingPathNode(N) == None && N.Region.Zone.LocationName != "In space")
 					{
-						if(MonsterSpawnSpot(N, ProbeHeight, bVehicleMonster) )
-						{
-							MonsterSpawnLocs.Insert(Counter,1);
-							MonsterSpawnLocs[Counter] = N;
-							Counter++;
-						}
-					}
-				}
-			}
-			else if(Switch == 1)
+						if(MonsterSpawnSpot(N, ProbeHeight, bVehicleMonster, ShellClass) )
+												{
+													MonsterSpawnLocs.Insert(Counter,1);
+													MonsterSpawnLocs[Counter] = N;
+													Counter++;
+												}
+											}
+										}
+									}
+									else if(Switch == 1)
 			{
 				for(i=0;i<MonsterStartNavList.Length;i++)
 				{
-					if(MonsterStartNavList[i] != None && MonsterSpawnSpot(MonsterStartNavList[i], ProbeHeight, bVehicleMonster) )
+					if(MonsterStartNavList[i] != None && MonsterSpawnSpot(MonsterStartNavList[i], ProbeHeight, bVehicleMonster, ShellClass) )
 					{
 						MonsterSpawnLocs.Insert(Counter,1);
 						MonsterSpawnLocs[Counter] = MonsterStartNavList[i];
@@ -4752,7 +4832,7 @@ CollisionTestActor.SetCollisionSize(ProbeRadius, ProbeHeight);
 				{
 					if(Door(N) == None && FlyingPathNode(N) == None && N.Region.Zone.LocationName != "In space" && PlayerCanReallySeeMe(N))
 					{
-						if(MonsterSpawnSpot(N, ProbeHeight, bVehicleMonster) )
+						if(MonsterSpawnSpot(N, ProbeHeight, bVehicleMonster, ShellClass) )
 						{
 							MonsterSpawnLocs.Insert(Counter,1);
 							MonsterSpawnLocs[Counter] = N;

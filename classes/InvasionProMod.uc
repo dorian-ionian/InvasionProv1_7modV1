@@ -1762,10 +1762,12 @@ function CheckEndBossWave()
 //Only summoned pets need the kill event (PetKills and their kill chat); the rest of the stock dispatch stays blocked
 function NotifyKilled(Controller Killer, Controller Killed, Pawn KilledPawn)
 {
-	local FriendlyMonsterController C;
+	local Controller C;
 
-	foreach AllControllers(class'FriendlyMonsterController', C)
-		C.NotifyKilled(Killer, Killed, KilledPawn);
+	//match by name: class'FriendlyMonsterController' here resolves to InvasionProv1_7's class, not TitanRPG's pets
+	foreach AllControllers(class'Controller', C)
+		if(C.IsA('FriendlyMonsterController'))
+			C.NotifyKilled(Killer, Killed, KilledPawn);
 }
 
 function ForceNextWave()

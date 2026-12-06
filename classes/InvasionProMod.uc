@@ -1757,8 +1757,14 @@ function CheckEndBossWave()
 	}
 }
 
+//Only summoned pets need the kill event (PetKills and their kill chat); the rest of the stock dispatch stays blocked
 function NotifyKilled(Controller Killer, Controller Killed, Pawn KilledPawn)
-{}
+{
+	local FriendlyMonsterController C;
+
+	foreach AllControllers(class'FriendlyMonsterController', C)
+		C.NotifyKilled(Killer, Killed, KilledPawn);
+}
 
 function ForceNextWave()
 {

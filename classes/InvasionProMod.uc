@@ -54,6 +54,8 @@ var() config int AdaptiveMonsterMaxScore; //cap on the adaptive score
 var HulkModeDriver HulkDriver;          //server-side growth/state driver
 var InvasionProWaveTimer WaveTimerActor; //replicated wave-time carrier for the HUD
 var bool bLastManBannerSent;             //LAST ONE ALIVE banner already shown for the current last-one state
+var bool bVehicleVoidFloorCached;        //VehicleVoidFloorZ has been computed for this map
+var float VehicleVoidFloorZ;             //Z below which a vehicle monster has fallen out of the world
 
 event InitGame( string Options, out string Error )
 {
@@ -4645,6 +4647,42 @@ return true;
 }
 }
 return false;
+}
+
+//Void floor for vehicle monsters: 2500u below the lowest navigation point.
+//Vehicles can't legitimately sit that far below the nav network on any map.
+function float VehicleVoidFloor()
+{
+	local NavigationPoint N;
+
+	if ( bVehicleVoidFloorCached )
+		return VehicleVoidFloorZ;
+	bVehicleVoidFloorCached = true;
+	VehicleVoidFloorZ = -2500.0;
+	for ( N = Level.NavigationPointList; N != None; N = N.NextNavigationPoint )
+		if ( N.Location.Z < VehicleVoidFloorZ )
+			VehicleVoidFloorZ = N.Location.Z;
+	VehicleVoidFloorZ -= 2500.0;
+	return VehicleVoidFloorZ;
+}
+
+//Rescue destination for a fallen or submerged vehicle. FindPlayerStart rotates
+//its choice on every call, so keep the first start that is not underwater.
+function NavigationPoint FindVehicleRescueSpot(Controller C)
+{
+	local NavigationPoint N, Last;
+	local int i;
+
+	for ( i = 0; i < 8; i++ )
+	{
+		N = FindPlayerStart(C, 0);
+		if ( N == None )
+			break;
+		Last = N;
+		if ( N.PhysicsVolume == None || !N.PhysicsVolume.bWaterVolume )
+			return N;
+	}
+	return Last;
 }
 
 //Vehicle spawn centre for a candidate at P: the hull bottom (centre minus

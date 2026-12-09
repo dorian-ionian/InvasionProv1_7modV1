@@ -42,7 +42,7 @@ var() config array<string> BotChatterSmallTalkTeamLines; //admin-editable: wave-
 var() config bool bSpawnBySkill;        //random spawns weighted so monsters with more kills per spawn spawn less often
 var() config int SpawnBySkillWeightBase; //spawn weight = base / (1 + penalty * rate), never below SpawnBySkillMinWeight
 var() config int SpawnBySkillMinWeight; //lowest spawn weight, so the strongest monsters still spawn sometimes
-var() config float SpawnBySkillPenalty; //how hard kill rate lowers weight: rate = (NumKills + NumDamage / DamagePerKill) / NumSpawns
+var() config float SpawnBySkillPenalty; //how hard the strongest monster is penalized: weight = base / (1 + penalty * score / max score), score = NumKills + NumDamage / DamagePerKill
 var() config int SpawnBySkillDamagePerKill; //damage dealt that counts as one kill in the spawn rate
 var() config float SpawnBySkillDecayPercent; //percent of NumSpawns, NumKills and NumDamage removed at each wave start (0 = no decay)
 var() config bool bAdaptiveMonsterScore; //monster score rises with its lifetime kill/damage rate; when on, MonsterTable NewScoreAward is ignored for spawned monsters
@@ -3122,18 +3122,46 @@ function KillDeadPawnsWithControllers(string Reason)
 	}
 }
 
-function int GetSpawnBySkillWeight(int NumSpawns, int NumKills, int NumDamage)
+//Absolute kill and damage score for a monster type. Negative counts (from an overflowed int) count as zero.
+function float GetSpawnBySkillScore(int NumKills, int NumDamage)
 {
-    local float PerKill, Spawns, Rate, Weight;
+    local float PerKill, Score;
 
     PerKill = SpawnBySkillDamagePerKill;
     if(PerKill < 1)
         PerKill = 1;
-    Spawns = NumSpawns;
-    if(Spawns < 1)
-        Spawns = 1;
-    Rate = (NumKills + NumDamage / PerKill) / Spawns;
-    Weight = SpawnBySkillWeightBase / (1.0 + SpawnBySkillPenalty * Rate);
+    Score = 0;
+    if(NumKills > 0)
+        Score += NumKills;
+    if(NumDamage > 0)
+        Score += NumDamage / PerKill;
+    return Score;
+}
+
+//Highest score in the monster table. Weights are relative to it.
+function float GetSpawnBySkillMaxScore()
+{
+    local int i;
+    local float Best, S;
+
+    for(i=0;i<class'InvasionProMonsterTable'.default.MonsterTable.Length;i++)
+    {
+        S = GetSpawnBySkillScore(class'InvasionProMonsterTable'.default.MonsterTable[i].NumKills, class'InvasionProMonsterTable'.default.MonsterTable[i].NumDamage);
+        if(S > Best)
+            Best = S;
+    }
+    return Best;
+}
+
+//The strongest monster gets WeightBase / (1 + Penalty); weaker ones scale up from there. Never below MinWeight.
+function int GetSpawnBySkillWeight(float Score, float MaxScore)
+{
+    local float Share, Weight;
+
+    Share = 0;
+    if(MaxScore > 0)
+        Share = Score / MaxScore;
+    Weight = SpawnBySkillWeightBase / (1.0 + SpawnBySkillPenalty * Share);
     if(Weight < SpawnBySkillMinWeight)
         Weight = SpawnBySkillMinWeight;
     if(Weight < 1)
@@ -3224,6 +3252,7 @@ function int PickSpawnTableIndexByChance(int Len)
 function int PickSpawnTableIndex()
 {
     local int i, Total, Roll, Acc, Len;
+    local float MaxScore;
 
     Len = class'InvasionProMonsterTable'.default.MonsterTable.Length;
     if(Len < 1)
@@ -3233,13 +3262,14 @@ function int PickSpawnTableIndex()
     if(!bSpawnBySkill)
         return Rand(Len);
 
+    MaxScore = GetSpawnBySkillMaxScore();
     for(i = 0; i < Len; i++)
-        Total += GetSpawnBySkillWeight(class'InvasionProMonsterTable'.default.MonsterTable[i].NumSpawns, class'InvasionProMonsterTable'.default.MonsterTable[i].NumKills, class'InvasionProMonsterTable'.default.MonsterTable[i].NumDamage);
+        Total += GetSpawnBySkillWeight(GetSpawnBySkillScore(class'InvasionProMonsterTable'.default.MonsterTable[i].NumKills, class'InvasionProMonsterTable'.default.MonsterTable[i].NumDamage), MaxScore);
 
     Roll = Rand(Total);
     for(i = 0; i < Len; i++)
     {
-        Acc += GetSpawnBySkillWeight(class'InvasionProMonsterTable'.default.MonsterTable[i].NumSpawns, class'InvasionProMonsterTable'.default.MonsterTable[i].NumKills, class'InvasionProMonsterTable'.default.MonsterTable[i].NumDamage);
+        Acc += GetSpawnBySkillWeight(GetSpawnBySkillScore(class'InvasionProMonsterTable'.default.MonsterTable[i].NumKills, class'InvasionProMonsterTable'.default.MonsterTable[i].NumDamage), MaxScore);
         if(Roll < Acc)
             return i;
     }

@@ -3328,6 +3328,8 @@ function AddMonster()
 
 			if ( NewMonster ==  None )
 			{
+				//Logs the picked table entry whenever it fails to spawn and a fallback takes its place
+				log("InvasionPro: spawn of " $ WantedMonsterName $ " failed - using fallback monster " $ FallBackMonster,'InvasionPro');
 				StartSpot = FindPlayerStart(None,0, string(FallBackMonster));
 				//else spawn the fall back using an average monsters size specifications
 				if ( StartSpot != None )

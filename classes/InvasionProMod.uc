@@ -3238,7 +3238,8 @@ function int PickSpawnTableIndexByChance(int Len)
     if(Total < 1)
         return Rand(Len);
 
-    Roll = Rand(Total);
+    //Rand(Total) only covers the low 15-bit range of the engine RNG, so tables with large totals would never reach their last rows
+    Roll = int(FRand() * Total);
     for(i = 0; i < Len; i++)
     {
         Acc += Max(0, class'InvasionProMonsterTable'.default.MonsterTable[i].chance);
@@ -3266,7 +3267,7 @@ function int PickSpawnTableIndex()
     for(i = 0; i < Len; i++)
         Total += GetSpawnBySkillWeight(GetSpawnBySkillScore(class'InvasionProMonsterTable'.default.MonsterTable[i].NumKills, class'InvasionProMonsterTable'.default.MonsterTable[i].NumDamage), MaxScore);
 
-    Roll = Rand(Total);
+    Roll = int(FRand() * Total);
     for(i = 0; i < Len; i++)
     {
         Acc += GetSpawnBySkillWeight(GetSpawnBySkillScore(class'InvasionProMonsterTable'.default.MonsterTable[i].NumKills, class'InvasionProMonsterTable'.default.MonsterTable[i].NumDamage), MaxScore);

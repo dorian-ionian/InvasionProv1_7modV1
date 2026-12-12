@@ -3282,6 +3282,7 @@ function AddMonster()
     local Monster NewMonster; //the newly spawned monster
     local class<Monster> NewMonsterClass; //current monster to spawn
     local string WantedMonsterName; //table entry picked for this spawn
+    local int Attempt; //spawn tries at different start spots before the fallback
     local int i;
     local Inventory Inv;
 
@@ -3323,7 +3324,16 @@ function AddMonster()
 					}
 				}
 				else
-					NewMonster = Spawn(NewMonsterClass,,,StartSpot.Location+(NewMonsterClass.Default.CollisionHeight - StartSpot.CollisionHeight) * vect(0,0,1),StartSpot.Rotation);
+					{
+					//Spawn can fail at a spot the probe accepted (a player or monster standing there). FindPlayerStart rotates, so retry.
+					for(Attempt = 0; Attempt < 4 && NewMonster == None; Attempt++)
+					{
+						if(Attempt > 0)
+							StartSpot = FindPlayerStart(None,0, string(NewMonsterClass));
+						if(StartSpot != None)
+							NewMonster = Spawn(NewMonsterClass,,,StartSpot.Location+(NewMonsterClass.Default.CollisionHeight - StartSpot.CollisionHeight) * vect(0,0,1),StartSpot.Rotation);
+					}
+				}
 			}
 
 			if ( NewMonster ==  None )

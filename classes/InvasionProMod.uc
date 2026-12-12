@@ -3281,13 +3281,17 @@ function AddMonster()
     local NavigationPoint StartSpot; //spawn location
     local Monster NewMonster; //the newly spawned monster
     local class<Monster> NewMonsterClass; //current monster to spawn
+    local string WantedMonsterName; //table entry picked for this spawn
     local int i;
     local Inventory Inv;
 
 	if(!bBossWave)
 	{
 //		NewMonsterClass = WaveMonsterClass[Rand(WaveNumClasses)];
-		NewMonsterClass = class<Monster>(DynamicLoadObject(class'InvasionProMonsterTable'.default.MonsterTable[PickSpawnTableIndex()].MonsterClassName, class'Class',true));
+		WantedMonsterName = class'InvasionProMonsterTable'.default.MonsterTable[PickSpawnTableIndex()].MonsterClassName;
+		NewMonsterClass = class<Monster>(DynamicLoadObject(WantedMonsterName, class'Class',true));
+		if (NewMonsterClass == None)
+			log("InvasionPro: failed to load monster class " $ WantedMonsterName $ " - using fallback monster",'InvasionPro');
 		if(NewMonsterClass != None)
 		{
 			//2026-08-09 v23: the old flying gate (skip Cicada/DualCicada on

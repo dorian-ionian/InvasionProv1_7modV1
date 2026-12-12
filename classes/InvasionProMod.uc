@@ -3283,13 +3283,18 @@ function AddMonster()
     local class<Monster> NewMonsterClass; //current monster to spawn
     local string WantedMonsterName; //table entry picked for this spawn
     local int Attempt; //spawn tries at different start spots before the fallback
-    local int i;
+    local int i, PickedIndex;
+    local bool bZeroStatPick; //picked row has no spawn stats yet
     local Inventory Inv;
 
 	if(!bBossWave)
 	{
 //		NewMonsterClass = WaveMonsterClass[Rand(WaveNumClasses)];
-		WantedMonsterName = class'InvasionProMonsterTable'.default.MonsterTable[PickSpawnTableIndex()].MonsterClassName;
+		PickedIndex = PickSpawnTableIndex();
+		WantedMonsterName = class'InvasionProMonsterTable'.default.MonsterTable[PickedIndex].MonsterClassName;
+		bZeroStatPick = class'InvasionProMonsterTable'.default.MonsterTable[PickedIndex].NumSpawns <= 0;
+		if(bZeroStatPick)
+			log("InvasionPro: picked zero-stat row " $ WantedMonsterName,'InvasionPro');
 		NewMonsterClass = class<Monster>(DynamicLoadObject(WantedMonsterName, class'Class',true));
 		if (NewMonsterClass == None)
 			log("InvasionPro: failed to load monster class " $ WantedMonsterName $ " - using fallback monster",'InvasionPro');
@@ -3359,8 +3364,8 @@ function AddMonster()
 			TotalSpawned++;
 			WaveMonsters++;
 			UpdateMonsterTypeStats(NewMonster.Class, 1, 0, 0);
-			ApplyAdaptiveMonsterScore(NewMonster);
-			//InvasionProMutator(BaseMutator).ModifyMonster(NewMonster,false,false);
+			if(bZeroStatPick)
+				log("InvasionPro: zero-stat row spawned as " $ string(NewMonster.Class) $ " | NumSpawns now " $ class'InvasionProMonsterTable'.default.MonsterTable[PickedIndex].NumSpawns,'InvasionPro');
 			Inv = NewMonster.FindInventoryType(class'InvasionProMonsterIDInv');
 			if(InvasionProMonsterIDInv(Inv) != None)
 			{

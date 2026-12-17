@@ -68,7 +68,8 @@ var HulkModeDriver HulkDriver;          //server-side growth/state driver
 var InvasionProWaveTimer WaveTimerActor; //replicated wave-time carrier for the HUD
 
 var array<float> SwarmSpawnTimes;       //Level.TimeSeconds at which each pending swarm of this wave spawns
-var string LastSwarmName;               //MonsterClassName (from the table) of the last swarm monster picked, never picked again next time
+var config array<string> RecentSwarmNames; //MonsterClassNames (table names) of the most recent swarm picks, saved to the INI across matches; the last one is never picked again next time
+var() config int SwarmHistorySize;      //how many recent swarm picks are kept in RecentSwarmNames
 var array<Monster> SwarmMonsters;       //live swarm monsters (exempt from hulk, scaled damage)
 var array<float> SwarmDamageScale;      //parallel to SwarmMonsters: damage multiplier rolled for that monster
 var bool bLastManBannerSent;             //LAST ONE ALIVE banner already shown for the current last-one state
@@ -3569,7 +3570,7 @@ function class<Monster> PickSwarmClass(float MaxRadius)
 	}
 
 	if(Chosen != None)
-		LastSwarmName = class'InvasionProMonsterTable'.default.MonsterTable[h].MonsterClassName;
+		RecordSwarmPick(class'InvasionProMonsterTable'.default.MonsterTable[h].MonsterClassName);
 	return Chosen;
 }
 
@@ -3587,7 +3588,32 @@ function bool IsSwarmCandidate(int h, float MaxRadius, bool bAllowLast)
 	if(IsSwarmExcluded(ClassName))
 		return false;
 
-	return bAllowLast || !(ClassName ~= LastSwarmName);
+	return bAllowLast || !(ClassName ~= GetLastSwarmName());
+}
+
+//swarm: table name of the most recent swarm pick, "" if none recorded yet
+function string GetLastSwarmName()
+{
+	if(RecentSwarmNames.Length == 0)
+		return "";
+	return RecentSwarmNames[RecentSwarmNames.Length - 1];
+}
+
+//swarm: appends a pick to RecentSwarmNames, trims to SwarmHistorySize, and saves the INI
+function RecordSwarmPick(string ClassName)
+{
+	local int Keep;
+
+	RecentSwarmNames.Length = RecentSwarmNames.Length + 1;
+	RecentSwarmNames[RecentSwarmNames.Length - 1] = ClassName;
+
+	Keep = SwarmHistorySize;
+	if(Keep < 1)
+		Keep = 1;
+	if(RecentSwarmNames.Length > Keep)
+		RecentSwarmNames.Remove(0, RecentSwarmNames.Length - Keep);
+
+	SaveConfig();
 }
 
 //swarm: spawn one swarm monster at a player start, same spawn method as AddMonster
@@ -5615,6 +5641,7 @@ defaultproperties
      SwarmMultiplierChance=25
      SwarmMaxPerWave=3
      SwarmRepeatChance=25
+     SwarmHistorySize=10
      bAdaptiveMonsterScore=False
      AdaptiveMonsterBaseScore=5
      AdaptiveMonsterScoreScale=1.000000

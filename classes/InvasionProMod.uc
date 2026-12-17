@@ -55,9 +55,19 @@ var() config int bSwarmChance;          //percent chance per wave (0-100) that a
 var() config int MaxSwarmSize;          //most monsters in one swarm; each swarm rolls 1..MaxSwarmSize
 var() config bool bSwarmSameClass;      //one monster class per swarm; off = each swarm monster picks a random small class
 var() config float SwarmSizeTolerance;  //collision radius allowed above the smallest monster to count as small
+var() config array<int> SwarmWaveNumToExclude; //displayed wave numbers (1-based, as on the HUD) that never get a swarm
+var() config float SwarmSpeedMultiplier;  //speed boost for a swarm monster that passes the SwarmMultiplierChance roll
+var() config float SwarmHealthMultiplier; //health boost for a swarm monster that passes the SwarmMultiplierChance roll
+var() config float SwarmDamageMultiplier; //damage boost for a swarm monster that passes the SwarmMultiplierChance roll
+var() config int SwarmMultiplierChance;   //percent chance, rolled per swarm monster, that it gets the speed/health/damage multipliers
 
 var HulkModeDriver HulkDriver;          //server-side growth/state driver
 var InvasionProWaveTimer WaveTimerActor; //replicated wave-time carrier for the HUD
+
+var bool bSwarmPending;                 //a swarm was rolled for this wave and has not spawned yet
+var float SwarmSpawnTime;               //Level.TimeSeconds at which the pending swarm spawns
+var array<Monster> SwarmMonsters;       //live swarm monsters (exempt from hulk, scaled damage)
+var array<float> SwarmDamageScale;      //parallel to SwarmMonsters: damage multiplier rolled for that monster
 var bool bLastManBannerSent;             //LAST ONE ALIVE banner already shown for the current last-one state
 var bool bVehicleVoidFloorCached;        //VehicleVoidFloorZ has been computed for this map
 var float VehicleVoidFloorZ;             //Z below which a vehicle monster has fallen out of the world
@@ -1097,6 +1107,10 @@ function int ReduceDamage( int Damage, pawn injured, pawn instigatedBy, vector H
 					}
 				}
 			}
+
+			//swarm monsters carry the damage multiplier rolled at spawn
+			if(InstigatingMonster != None)
+				Damage = Damage * GetSwarmDamageScale(InstigatingMonster);
 
 			MonsterTeamScore += (Damage/2);
 			TotalDamage = TotalDamage + Damage;
@@ -2488,6 +2502,12 @@ State MatchInProgress
 				Resurrectee = TeamResurrect();
 			}
 
+			if(bSwarmPending && Level.TimeSeconds >= SwarmSpawnTime)
+			{
+				bSwarmPending = false;
+				SpawnSwarm();
+			}
+
 			if(!bBossWave)
 			{
 				if(!ShouldAdvanceWave())
@@ -2514,7 +2534,7 @@ State MatchInProgress
 					{
 						CullMonsters(true, true, false);
 					}
-					if(NumHostileMonsters() <= 0 && !HasWaveEndLeftovers())
+					if(NumHostileMonsters() <= 0 && !HasWaveEndLeftovers() && !bSwarmPending)
 					{
 						if( bDebugWaveEnd && bWaveTimeLimit && Level.TimeSeconds > WaveEndTime )
 							Log("WaveEnd: wave" @ WaveNum @ "ended" @ (Level.TimeSeconds - WaveEndTime) @ "s after its time limit", 'InvasionPro');
@@ -2622,8 +2642,8 @@ State MatchInProgress
 				InvasionProGameReplicationInfo(GameReplicationInfo).bPlayersCanJoin = false;
 				bWaveInProgress = true;
 				SetUpWave(); //set new wave settings
-				if(bSwarmMode && !bBossWave && Rand(100) < bSwarmChance)
-					SpawnSwarm();
+				if(bSwarmMode && !bBossWave)
+					PlanSwarm();
 				MaybeBotSmallTalk();
 				for ( C = Level.ControllerList; C != None; C = C.NextController )
 				{
@@ -3503,7 +3523,8 @@ function bool SpawnSwarmMonster(class<Monster> SwarmClass)
 {
 	local NavigationPoint StartSpot;
 	local Monster NewMonster;
-	local int Attempt;
+	local int Attempt, i;
+	local float DamageScale, NewHealthF;
 	local Inventory Inv;
 
 	for(Attempt = 0; Attempt < 4 && NewMonster == None; Attempt++)
@@ -3526,7 +3547,95 @@ function bool SpawnSwarmMonster(class<Monster> SwarmClass)
 		InvasionProMonsterIDInv(Inv).bBoss = false;
 		InvasionProMonsterIDInv(Inv).bFriendly = false;
 	}
+
+	//each swarm monster rolls once for the speed/health/damage multipliers
+	DamageScale = 1.0;
+	if(Rand(100) < SwarmMultiplierChance)
+	{
+		NewMonster.GroundSpeed = NewMonster.GroundSpeed * SwarmSpeedMultiplier;
+		NewMonster.AirSpeed = NewMonster.AirSpeed * SwarmSpeedMultiplier;
+		NewMonster.WaterSpeed = NewMonster.WaterSpeed * SwarmSpeedMultiplier;
+		NewHealthF = NewMonster.HealthMax * SwarmHealthMultiplier;
+		NewMonster.HealthMax = int(NewHealthF);
+		NewHealthF = NewMonster.Health * SwarmHealthMultiplier;
+		NewMonster.Health = int(NewHealthF);
+		DamageScale = SwarmDamageMultiplier;
+	}
+
+	//registered for every swarm monster (even without multipliers) so hulk skips it
+	i = SwarmMonsters.Length;
+	SwarmMonsters.Length = i + 1;
+	SwarmDamageScale.Length = i + 1;
+	SwarmMonsters[i] = NewMonster;
+	SwarmDamageScale[i] = DamageScale;
 	return true;
+}
+
+//swarm: drops destroyed monsters from the swarm lists
+function PruneSwarmMonsters()
+{
+	local int i;
+
+	for(i = SwarmMonsters.Length - 1; i >= 0; i--)
+	{
+		if(SwarmMonsters[i] == None)
+		{
+			SwarmMonsters.Remove(i, 1);
+			SwarmDamageScale.Remove(i, 1);
+		}
+	}
+}
+
+//swarm: true for a live monster that was spawned by the swarm (hulk never applies to these)
+function bool IsSwarmMonster(Monster M)
+{
+	local int i;
+
+	if(M == None)
+		return false;
+	for(i = 0; i < SwarmMonsters.Length; i++)
+	{
+		if(SwarmMonsters[i] == M)
+			return true;
+	}
+	return false;
+}
+
+//swarm: damage multiplier rolled at spawn for a swarm monster, 1 for everything else
+function float GetSwarmDamageScale(Monster M)
+{
+	local int i;
+
+	if(M == None)
+		return 1.0;
+	for(i = 0; i < SwarmMonsters.Length; i++)
+	{
+		if(SwarmMonsters[i] == M)
+			return SwarmDamageScale[i];
+	}
+	return 1.0;
+}
+
+//swarm: rolls the swarm for this wave and picks a random time in it (10%-90% of the wave) to spawn
+function PlanSwarm()
+{
+	local int i;
+	local float Duration;
+
+	bSwarmPending = false;
+	if(Rand(100) >= bSwarmChance)
+		return;
+	//config wave numbers are the 1-based numbers the HUD shows (WaveNum+1)
+	for(i = 0; i < SwarmWaveNumToExclude.Length; i++)
+	{
+		if(SwarmWaveNumToExclude[i] == WaveNum + 1)
+			return;
+	}
+	Duration = WaveEndTime - Level.TimeSeconds;
+	if(Duration <= 0)
+		return;
+	SwarmSpawnTime = Level.TimeSeconds + Duration * (0.1 + 0.8 * FRand());
+	bSwarmPending = true;
 }
 
 //swarm: adds 1..MaxSwarmSize small monsters for this wave and announces it
@@ -3537,6 +3646,7 @@ function SpawnSwarm()
 	local int i, Count, Span;
 	local bool bSpawned;
 
+	PruneSwarmMonsters();
 	MaxRadius = GetSwarmMaxRadius();
 	if(MaxRadius < 0)
 		return;
@@ -5407,6 +5517,10 @@ defaultproperties
      MaxSwarmSize=8
      bSwarmSameClass=True
      SwarmSizeTolerance=10.0
+     SwarmSpeedMultiplier=1.25
+     SwarmHealthMultiplier=1.5
+     SwarmDamageMultiplier=1.25
+     SwarmMultiplierChance=25
      bAdaptiveMonsterScore=False
      AdaptiveMonsterBaseScore=5
      AdaptiveMonsterScoreScale=1.000000

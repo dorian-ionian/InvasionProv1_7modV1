@@ -67,6 +67,9 @@ function bool TryHulk(Monster M)
 		return false;
 	if ( IsHulked(M) )
 		return false;
+	//swarm monsters never hulk
+	if ( G.IsSwarmMonster(M) )
+		return false;
 	if ( IsFriendlyMonster(M) )
 		return false;
 	//vehicle monsters keep their shell collision/driver logic - skip

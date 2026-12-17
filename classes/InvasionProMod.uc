@@ -3529,13 +3529,25 @@ function ProcessSwarmSpawns()
 function class<Monster> PickSwarmClass(float MaxRadius)
 {
 	local int h, Count, Pick;
+	local bool bAllowLast;
 	local class<Monster> Chosen;
 	local string ClassName;
 
 	for(h=0;h<class'InvasionProMonsterTable'.default.MonsterTable.Length;h++)
 	{
-		if(IsSwarmCandidate(h, MaxRadius))
+		if(IsSwarmCandidate(h, MaxRadius, false))
 			Count++;
+	}
+
+	//only the class picked last time qualifies: fall back to it rather than skipping the swarm
+	if(Count <= 0)
+	{
+		bAllowLast = true;
+		for(h=0;h<class'InvasionProMonsterTable'.default.MonsterTable.Length;h++)
+		{
+			if(IsSwarmCandidate(h, MaxRadius, true))
+				Count++;
+		}
 	}
 
 	if(Count <= 0)
@@ -3544,7 +3556,7 @@ function class<Monster> PickSwarmClass(float MaxRadius)
 	Pick = Rand(Count);
 	for(h=0;h<class'InvasionProMonsterTable'.default.MonsterTable.Length;h++)
 	{
-		if(IsSwarmCandidate(h, MaxRadius))
+		if(IsSwarmCandidate(h, MaxRadius, bAllowLast))
 		{
 			if(Pick == 0)
 			{
@@ -3561,8 +3573,8 @@ function class<Monster> PickSwarmClass(float MaxRadius)
 	return Chosen;
 }
 
-//swarm: true if table row h is small enough, not excluded, and not the class picked last time
-function bool IsSwarmCandidate(int h, float MaxRadius)
+//swarm: true if table row h is small enough and not excluded; the class picked last time only if bAllowLast
+function bool IsSwarmCandidate(int h, float MaxRadius, bool bAllowLast)
 {
 	local float Radius;
 	local string ClassName;
@@ -3575,7 +3587,7 @@ function bool IsSwarmCandidate(int h, float MaxRadius)
 	if(IsSwarmExcluded(ClassName))
 		return false;
 
-	return !(ClassName ~= LastSwarmName);
+	return bAllowLast || !(ClassName ~= LastSwarmName);
 }
 
 //swarm: spawn one swarm monster at a player start, same spawn method as AddMonster

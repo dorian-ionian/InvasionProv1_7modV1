@@ -3643,7 +3643,7 @@ function SpawnSwarm()
 {
 	local class<Monster> SwarmClass;
 	local float MaxRadius;
-	local int i, Count, Span;
+	local int i, Count, Span, Spawned;
 	local bool bSpawned;
 
 	PruneSwarmMonsters();
@@ -3663,12 +3663,15 @@ function SpawnSwarm()
 		if(!bSwarmSameClass)
 			SwarmClass = PickSwarmClass(MaxRadius);
 		if(SwarmClass != None && SpawnSwarmMonster(SwarmClass))
+		{
 			bSpawned = true;
+			Spawned++;
+		}
 	}
 
 	if(bSpawned)
 	{
-		log("InvasionPro: swarm added to wave " $ WaveNum,'InvasionPro');
+		log("InvasionPro: swarm added to wave " $ WaveNum $ " | rolled " $ Count $ " of max " $ MaxSwarmSize $ " | spawned " $ Spawned,'InvasionPro');
 		//switch picks one of the three swarm sounds, all clients get the same one
 		BroadcastLocalizedMessage(class'InvasionProSwarmMessage', Rand(3));
 	}

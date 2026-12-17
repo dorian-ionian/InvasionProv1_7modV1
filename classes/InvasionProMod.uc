@@ -60,12 +60,15 @@ var() config float SwarmSpeedMultiplier;  //speed boost for a swarm monster that
 var() config float SwarmHealthMultiplier; //health boost for a swarm monster that passes the SwarmMultiplierChance roll
 var() config float SwarmDamageMultiplier; //damage boost for a swarm monster that passes the SwarmMultiplierChance roll
 var() config int SwarmMultiplierChance;   //percent chance, rolled per swarm monster, that it gets the speed/health/damage multipliers
+var() config int SwarmMaxPerWave;        //most swarms in one wave
+var() config int SwarmRepeatChance;      //percent chance, rolled for each extra swarm after the first, that another swarm is added
+var() config array<string> SwarmExcludeMonsters; //monster classes (full package.class or short name) never picked for a swarm
 
 var HulkModeDriver HulkDriver;          //server-side growth/state driver
 var InvasionProWaveTimer WaveTimerActor; //replicated wave-time carrier for the HUD
 
-var bool bSwarmPending;                 //a swarm was rolled for this wave and has not spawned yet
-var float SwarmSpawnTime;               //Level.TimeSeconds at which the pending swarm spawns
+var array<float> SwarmSpawnTimes;       //Level.TimeSeconds at which each pending swarm of this wave spawns
+var string LastSwarmName;               //MonsterClassName (from the table) of the last swarm monster picked, never picked again next time
 var array<Monster> SwarmMonsters;       //live swarm monsters (exempt from hulk, scaled damage)
 var array<float> SwarmDamageScale;      //parallel to SwarmMonsters: damage multiplier rolled for that monster
 var bool bLastManBannerSent;             //LAST ONE ALIVE banner already shown for the current last-one state
@@ -2502,11 +2505,7 @@ State MatchInProgress
 				Resurrectee = TeamResurrect();
 			}
 
-			if(bSwarmPending && Level.TimeSeconds >= SwarmSpawnTime)
-			{
-				bSwarmPending = false;
-				SpawnSwarm();
-			}
+			ProcessSwarmSpawns();
 
 			if(!bBossWave)
 			{
@@ -2534,7 +2533,7 @@ State MatchInProgress
 					{
 						CullMonsters(true, true, false);
 					}
-					if(NumHostileMonsters() <= 0 && !HasWaveEndLeftovers() && !bSwarmPending)
+					if(NumHostileMonsters() <= 0 && !HasWaveEndLeftovers() && SwarmSpawnTimes.Length == 0)
 					{
 						if( bDebugWaveEnd && bWaveTimeLimit && Level.TimeSeconds > WaveEndTime )
 							Log("WaveEnd: wave" @ WaveNum @ "ended" @ (Level.TimeSeconds - WaveEndTime) @ "s after its time limit", 'InvasionPro');
@@ -3488,16 +3487,54 @@ function float GetSwarmMaxRadius()
 	return MinRadius + SwarmSizeTolerance;
 }
 
-//swarm: random small monster class from the table, None if no row is small enough
+//swarm: true if a monster class is on the SwarmExcludeMonsters list (full name or short name, case-insensitive)
+function bool IsSwarmExcluded(string ClassName)
+{
+	local int i, p;
+	local string ShortName;
+
+	ShortName = ClassName;
+	p = InStr(ShortName, ".");
+	while(p >= 0)
+	{
+		ShortName = Mid(ShortName, p + 1);
+		p = InStr(ShortName, ".");
+	}
+
+	for(i = 0; i < SwarmExcludeMonsters.Length; i++)
+	{
+		if(SwarmExcludeMonsters[i] ~= ClassName || SwarmExcludeMonsters[i] ~= ShortName)
+			return true;
+	}
+	return false;
+}
+
+//swarm: spawns every pending swarm whose time has come
+function ProcessSwarmSpawns()
+{
+	local int i;
+
+	for(i = SwarmSpawnTimes.Length - 1; i >= 0; i--)
+	{
+		if(Level.TimeSeconds >= SwarmSpawnTimes[i])
+		{
+			SwarmSpawnTimes.Remove(i, 1);
+			SpawnSwarm();
+		}
+	}
+}
+
+//swarm: random small monster class from the table, None if no row qualifies.
+//Skips SwarmExcludeMonsters and the class picked last time, so the same monster never repeats in a row.
 function class<Monster> PickSwarmClass(float MaxRadius)
 {
 	local int h, Count, Pick;
-	local float Radius;
+	local class<Monster> Chosen;
+	local string ClassName;
 
 	for(h=0;h<class'InvasionProMonsterTable'.default.MonsterTable.Length;h++)
 	{
-		Radius = SwarmRowRadius(h);
-		if(Radius >= 0 && Radius <= MaxRadius)
+		if(IsSwarmCandidate(h, MaxRadius))
 			Count++;
 	}
 
@@ -3507,15 +3544,38 @@ function class<Monster> PickSwarmClass(float MaxRadius)
 	Pick = Rand(Count);
 	for(h=0;h<class'InvasionProMonsterTable'.default.MonsterTable.Length;h++)
 	{
-		Radius = SwarmRowRadius(h);
-		if(Radius >= 0 && Radius <= MaxRadius)
+		if(IsSwarmCandidate(h, MaxRadius))
 		{
 			if(Pick == 0)
-				return class<Monster>(DynamicLoadObject(class'InvasionProMonsterTable'.default.MonsterTable[h].MonsterClassName, class'Class', true));
+			{
+				ClassName = class'InvasionProMonsterTable'.default.MonsterTable[h].MonsterClassName;
+				Chosen = class<Monster>(DynamicLoadObject(ClassName, class'Class', true));
+				break;
+			}
 			Pick--;
 		}
 	}
-	return None;
+
+	if(Chosen != None)
+		LastSwarmName = class'InvasionProMonsterTable'.default.MonsterTable[h].MonsterClassName;
+	return Chosen;
+}
+
+//swarm: true if table row h is small enough, not excluded, and not the class picked last time
+function bool IsSwarmCandidate(int h, float MaxRadius)
+{
+	local float Radius;
+	local string ClassName;
+
+	Radius = SwarmRowRadius(h);
+	if(Radius < 0 || Radius > MaxRadius)
+		return false;
+
+	ClassName = class'InvasionProMonsterTable'.default.MonsterTable[h].MonsterClassName;
+	if(IsSwarmExcluded(ClassName))
+		return false;
+
+	return !(ClassName ~= LastSwarmName);
 }
 
 //swarm: spawn one swarm monster at a player start, same spawn method as AddMonster
@@ -3624,14 +3684,15 @@ function float GetSwarmDamageScale(Monster M)
 	return 1.0;
 }
 
-//swarm: rolls the swarm for this wave and picks a random time in it (10%-60% of the wave) to spawn,
-//early enough that the wave-end cull doesn't kill it before it can fight
+//swarm: rolls the swarms for this wave and picks a random time in it (10%-60% of the wave) for each,
+//early enough that the wave-end cull doesn't kill it before it can fight.
+//The first swarm uses bSwarmChance; each extra one is rolled with SwarmRepeatChance, one after another, up to SwarmMaxPerWave.
 function PlanSwarm()
 {
 	local int i;
 	local float Duration;
 
-	bSwarmPending = false;
+	SwarmSpawnTimes.Length = 0;
 	if(Rand(100) >= bSwarmChance)
 		return;
 	//config wave numbers are the 1-based numbers the HUD shows (WaveNum+1)
@@ -3643,8 +3704,16 @@ function PlanSwarm()
 	Duration = WaveEndTime - Level.TimeSeconds;
 	if(Duration <= 0)
 		return;
-	SwarmSpawnTime = Level.TimeSeconds + Duration * (0.1 + 0.5 * FRand());
-	bSwarmPending = true;
+
+	SwarmSpawnTimes.Length = 1;
+	SwarmSpawnTimes[0] = Level.TimeSeconds + Duration * (0.1 + 0.5 * FRand());
+	for(i = 1; i < SwarmMaxPerWave; i++)
+	{
+		if(Rand(100) >= SwarmRepeatChance)
+			break;
+		SwarmSpawnTimes.Length = i + 1;
+		SwarmSpawnTimes[i] = Level.TimeSeconds + Duration * (0.1 + 0.5 * FRand());
+	}
 }
 
 //swarm: adds exactly MaxSwarmSize small monsters for this wave and announces it
@@ -5532,6 +5601,8 @@ defaultproperties
      SwarmHealthMultiplier=1.5
      SwarmDamageMultiplier=1.25
      SwarmMultiplierChance=25
+     SwarmMaxPerWave=3
+     SwarmRepeatChance=25
      bAdaptiveMonsterScore=False
      AdaptiveMonsterBaseScore=5
      AdaptiveMonsterScoreScale=1.000000

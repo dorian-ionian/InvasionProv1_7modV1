@@ -52,7 +52,7 @@ var() config float AdaptiveMonsterScoreScale; //how much the performance rate ra
 var() config int AdaptiveMonsterMaxScore; //cap on the adaptive score
 var() config bool bSwarmMode;           //at wave start, may add a swarm of small monsters on top of the normal spawns
 var() config int bSwarmChance;          //percent chance per wave (0-100) that a swarm is added
-var() config int MaxSwarmSize;          //most monsters in one swarm; each swarm rolls 1..MaxSwarmSize
+var() config int MaxSwarmSize;          //monsters in each swarm
 var() config bool bSwarmSameClass;      //one monster class per swarm; off = each swarm monster picks a random small class
 var() config float SwarmSizeTolerance;  //collision radius allowed above the smallest monster to count as small
 var() config array<int> SwarmWaveNumToExclude; //displayed wave numbers (1-based, as on the HUD) that never get a swarm
@@ -3647,12 +3647,12 @@ function PlanSwarm()
 	bSwarmPending = true;
 }
 
-//swarm: adds 1..MaxSwarmSize small monsters for this wave and announces it
+//swarm: adds exactly MaxSwarmSize small monsters for this wave and announces it
 function SpawnSwarm()
 {
 	local class<Monster> SwarmClass;
 	local float MaxRadius;
-	local int i, Count, Span, Spawned;
+	local int i, Count, Spawned;
 	local bool bSpawned;
 
 	PruneSwarmMonsters();
@@ -3660,10 +3660,9 @@ function SpawnSwarm()
 	if(MaxRadius < 0)
 		return;
 
-	Span = MaxSwarmSize;
-	if(Span < 1)
-		Span = 1;
-	Count = 1 + Rand(Span);
+	Count = MaxSwarmSize;
+	if(Count < 1)
+		Count = 1;
 	if(bSwarmSameClass)
 		SwarmClass = PickSwarmClass(MaxRadius);
 

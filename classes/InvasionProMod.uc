@@ -3526,12 +3526,20 @@ function bool SpawnSwarmMonster(class<Monster> SwarmClass)
 	local int Attempt, i;
 	local float DamageScale, NewHealthF;
 	local Inventory Inv;
+	local vector Dir, Offset;
 
-	for(Attempt = 0; Attempt < 4 && NewMonster == None; Attempt++)
+	//swarm monsters share start points, so each retry moves the spawn point outward
+	//(random direction, growing radius) to get past monsters already placed there
+	for(Attempt = 0; Attempt < 6 && NewMonster == None; Attempt++)
 	{
 		StartSpot = FindPlayerStart(None, 0, string(SwarmClass));
 		if(StartSpot != None)
-			NewMonster = Spawn(SwarmClass,,,StartSpot.Location+(SwarmClass.Default.CollisionHeight - StartSpot.CollisionHeight) * vect(0,0,1),StartSpot.Rotation);
+		{
+			Dir = VRand();
+			Dir.Z = 0;
+			Offset = Dir * (Attempt * 80 + 80 * FRand());
+			NewMonster = Spawn(SwarmClass,,,StartSpot.Location+Offset+(SwarmClass.Default.CollisionHeight - StartSpot.CollisionHeight) * vect(0,0,1),StartSpot.Rotation);
+		}
 	}
 
 	if(NewMonster == None)

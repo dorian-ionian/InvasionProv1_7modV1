@@ -71,8 +71,8 @@ var HulkModeDriver HulkDriver;          //server-side growth/state driver
 var InvasionProWaveTimer WaveTimerActor; //replicated wave-time carrier for the HUD
 
 var array<float> SwarmSpawnTimes;       //Level.TimeSeconds at which each pending swarm of this wave spawns
-var config array<string> RecentSwarmNames; //MonsterClassNames (table names) of the most recent swarm picks, saved to the INI across matches; the last one is never picked again next time
-var() config int SwarmHistorySize;      //how many recent swarm picks are kept in RecentSwarmNames
+var config array<string> RecentSwarmNames; //MonsterClassNames (table names) of the most recent swarm picks, saved to the INI across matches; none of them is picked again until it ages out of SwarmHistorySize
+var() config int SwarmHistorySize;      //how many recent swarm picks are kept in RecentSwarmNames; classes in this list are not picked for a swarm
 var array<Monster> SwarmMonsters;       //live swarm monsters (exempt from hulk, scaled damage)
 var array<float> SwarmDamageScale;      //parallel to SwarmMonsters: damage multiplier rolled for that monster
 var bool bLastManBannerSent;             //LAST ONE ALIVE banner already shown for the current last-one state
@@ -3529,11 +3529,11 @@ function ProcessSwarmSpawns()
 }
 
 //swarm: random small monster class from the table, None if no row qualifies.
-//Skips SwarmExcludeMonsters and the class picked last time, so the same monster never repeats in a row.
+//Skips SwarmExcludeMonsters and every class in RecentSwarmNames, so a monster isn't picked again until it has aged out of the history.
 function class<Monster> PickSwarmClass(float MaxRadius)
 {
 	local int h, Count, Pick;
-	local bool bAllowLast;
+	local bool bUseFallback;
 	local class<Monster> Chosen;
 	local string ClassName;
 
@@ -3546,7 +3546,7 @@ function class<Monster> PickSwarmClass(float MaxRadius)
 	//only the class picked last time qualifies: fall back to it rather than skipping the swarm
 	if(Count <= 0)
 	{
-		bAllowLast = true;
+		bUseFallback = true;
 		for(h=0;h<class'InvasionProMonsterTable'.default.MonsterTable.Length;h++)
 		{
 			if(IsSwarmCandidate(h, MaxRadius, true))
@@ -3560,7 +3560,7 @@ function class<Monster> PickSwarmClass(float MaxRadius)
 	Pick = Rand(Count);
 	for(h=0;h<class'InvasionProMonsterTable'.default.MonsterTable.Length;h++)
 	{
-		if(IsSwarmCandidate(h, MaxRadius, bAllowLast))
+		if(IsSwarmCandidate(h, MaxRadius, bUseFallback))
 		{
 			if(Pick == 0)
 			{
@@ -3577,8 +3577,9 @@ function class<Monster> PickSwarmClass(float MaxRadius)
 	return Chosen;
 }
 
-//swarm: true if table row h is small enough and not excluded; the class picked last time only if bAllowLast
-function bool IsSwarmCandidate(int h, float MaxRadius, bool bAllowLast)
+//swarm: true if table row h is small enough and not excluded.
+//Normal picks skip every recent swarm class; the fallback (bUseFallback) accepts only the class picked last time.
+function bool IsSwarmCandidate(int h, float MaxRadius, bool bUseFallback)
 {
 	local float Radius;
 	local string ClassName;
@@ -3591,7 +3592,22 @@ function bool IsSwarmCandidate(int h, float MaxRadius, bool bAllowLast)
 	if(IsSwarmExcluded(ClassName))
 		return false;
 
-	return bAllowLast || !(ClassName ~= GetLastSwarmName());
+	if(bUseFallback)
+		return ClassName ~= GetLastSwarmName();
+	return !IsRecentSwarm(ClassName);
+}
+
+//swarm: true if ClassName appears anywhere in RecentSwarmNames
+function bool IsRecentSwarm(string ClassName)
+{
+	local int i;
+
+	for(i = 0; i < RecentSwarmNames.Length; i++)
+	{
+		if(ClassName ~= RecentSwarmNames[i])
+			return true;
+	}
+	return false;
 }
 
 //swarm: table name of the most recent swarm pick, "" if none recorded yet

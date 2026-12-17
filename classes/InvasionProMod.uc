@@ -3616,7 +3616,8 @@ function float GetSwarmDamageScale(Monster M)
 	return 1.0;
 }
 
-//swarm: rolls the swarm for this wave and picks a random time in it (10%-90% of the wave) to spawn
+//swarm: rolls the swarm for this wave and picks a random time in it (10%-60% of the wave) to spawn,
+//early enough that the wave-end cull doesn't kill it before it can fight
 function PlanSwarm()
 {
 	local int i;
@@ -3634,7 +3635,7 @@ function PlanSwarm()
 	Duration = WaveEndTime - Level.TimeSeconds;
 	if(Duration <= 0)
 		return;
-	SwarmSpawnTime = Level.TimeSeconds + Duration * (0.1 + 0.8 * FRand());
+	SwarmSpawnTime = Level.TimeSeconds + Duration * (0.1 + 0.5 * FRand());
 	bSwarmPending = true;
 }
 

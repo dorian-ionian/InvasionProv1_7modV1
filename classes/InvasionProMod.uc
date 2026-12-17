@@ -50,6 +50,11 @@ var() config bool bSpawnMonstersByChance; //random spawns weighted by each Monst
 var() config int AdaptiveMonsterBaseScore; //score for monsters with no performance data, and the base the rate adds to (replaces NewScoreAward when adaptive is on)
 var() config float AdaptiveMonsterScoreScale; //how much the performance rate raises the score: score = base + base * scale * rate
 var() config int AdaptiveMonsterMaxScore; //cap on the adaptive score
+var() config bool bSwarmMode;           //at wave start, may add a swarm of small monsters on top of the normal spawns
+var() config int bSwarmChance;          //percent chance per wave (0-100) that a swarm is added
+var() config int MaxSwarmSize;          //most monsters in one swarm; each swarm rolls 1..MaxSwarmSize
+var() config bool bSwarmSameClass;      //one monster class per swarm; off = each swarm monster picks a random small class
+var() config float SwarmSizeTolerance;  //collision radius allowed above the smallest monster to count as small
 
 var HulkModeDriver HulkDriver;          //server-side growth/state driver
 var InvasionProWaveTimer WaveTimerActor; //replicated wave-time carrier for the HUD
@@ -2617,6 +2622,8 @@ State MatchInProgress
 				InvasionProGameReplicationInfo(GameReplicationInfo).bPlayersCanJoin = false;
 				bWaveInProgress = true;
 				SetUpWave(); //set new wave settings
+				if(bSwarmMode && !bBossWave && Rand(100) < bSwarmChance)
+					SpawnSwarm();
 				MaybeBotSmallTalk();
 				for ( C = Level.ControllerList; C != None; C = C.NextController )
 				{
@@ -3423,6 +3430,138 @@ function AddMonster()
 		}
 	}
 
+	NumHostileMonsters();
+}
+
+//swarm: returns the collision radius of a MonsterTable row, or -1 if its class cannot load
+function float SwarmRowRadius(int h)
+{
+	local class<Monster> C;
+	local float Radius;
+
+	C = class<Monster>(DynamicLoadObject(class'InvasionProMonsterTable'.default.MonsterTable[h].MonsterClassName, class'Class', true));
+	if(C == None)
+		return -1;
+
+	Radius = class'InvasionProMonsterTable'.default.MonsterTable[h].NewCollisionRadius;
+	if(Radius <= 0)
+		Radius = C.default.CollisionRadius;
+	return Radius;
+}
+
+//swarm: largest collision radius that still counts as small (smallest table monster + SwarmSizeTolerance), -1 if none
+function float GetSwarmMaxRadius()
+{
+	local int h;
+	local float Radius, MinRadius;
+
+	MinRadius = -1;
+	for(h=0;h<class'InvasionProMonsterTable'.default.MonsterTable.Length;h++)
+	{
+		Radius = SwarmRowRadius(h);
+		if(Radius >= 0 && (MinRadius < 0 || Radius < MinRadius))
+			MinRadius = Radius;
+	}
+
+	if(MinRadius < 0)
+		return -1;
+	return MinRadius + SwarmSizeTolerance;
+}
+
+//swarm: random small monster class from the table, None if no row is small enough
+function class<Monster> PickSwarmClass(float MaxRadius)
+{
+	local int h, Count, Pick;
+	local float Radius;
+
+	for(h=0;h<class'InvasionProMonsterTable'.default.MonsterTable.Length;h++)
+	{
+		Radius = SwarmRowRadius(h);
+		if(Radius >= 0 && Radius <= MaxRadius)
+			Count++;
+	}
+
+	if(Count <= 0)
+		return None;
+
+	Pick = Rand(Count);
+	for(h=0;h<class'InvasionProMonsterTable'.default.MonsterTable.Length;h++)
+	{
+		Radius = SwarmRowRadius(h);
+		if(Radius >= 0 && Radius <= MaxRadius)
+		{
+			if(Pick == 0)
+				return class<Monster>(DynamicLoadObject(class'InvasionProMonsterTable'.default.MonsterTable[h].MonsterClassName, class'Class', true));
+			Pick--;
+		}
+	}
+	return None;
+}
+
+//swarm: spawn one swarm monster at a player start, same spawn method as AddMonster
+function bool SpawnSwarmMonster(class<Monster> SwarmClass)
+{
+	local NavigationPoint StartSpot;
+	local Monster NewMonster;
+	local int Attempt;
+	local Inventory Inv;
+
+	for(Attempt = 0; Attempt < 4 && NewMonster == None; Attempt++)
+	{
+		StartSpot = FindPlayerStart(None, 0, string(SwarmClass));
+		if(StartSpot != None)
+			NewMonster = Spawn(SwarmClass,,,StartSpot.Location+(SwarmClass.Default.CollisionHeight - StartSpot.CollisionHeight) * vect(0,0,1),StartSpot.Rotation);
+	}
+
+	if(NewMonster == None)
+		return false;
+
+	//swarm monsters are extra, so WaveMonsters (the normal spawn quota) is not counted
+	TotalSpawned++;
+	UpdateMonsterTypeStats(NewMonster.Class, 1, 0, 0);
+	Inv = NewMonster.FindInventoryType(class'InvasionProMonsterIDInv');
+	if(InvasionProMonsterIDInv(Inv) != None)
+	{
+		InvasionProMonsterIDInv(Inv).bSummoned = false;
+		InvasionProMonsterIDInv(Inv).bBoss = false;
+		InvasionProMonsterIDInv(Inv).bFriendly = false;
+	}
+	return true;
+}
+
+//swarm: adds 1..MaxSwarmSize small monsters for this wave and announces it
+function SpawnSwarm()
+{
+	local class<Monster> SwarmClass;
+	local float MaxRadius;
+	local int i, Count, Span;
+	local bool bSpawned;
+
+	MaxRadius = GetSwarmMaxRadius();
+	if(MaxRadius < 0)
+		return;
+
+	Span = MaxSwarmSize;
+	if(Span < 1)
+		Span = 1;
+	Count = 1 + Rand(Span);
+	if(bSwarmSameClass)
+		SwarmClass = PickSwarmClass(MaxRadius);
+
+	for(i=0;i<Count;i++)
+	{
+		if(!bSwarmSameClass)
+			SwarmClass = PickSwarmClass(MaxRadius);
+		if(SwarmClass != None && SpawnSwarmMonster(SwarmClass))
+			bSpawned = true;
+	}
+
+	if(bSpawned)
+	{
+		log("InvasionPro: swarm added to wave " $ WaveNum,'InvasionPro');
+		//switch picks one of the three swarm sounds, all clients get the same one
+		BroadcastLocalizedMessage(class'InvasionProSwarmMessage', Rand(3));
+	}
 	NumHostileMonsters();
 }
 
@@ -5262,6 +5401,12 @@ defaultproperties
      SpawnBySkillDamagePerKill=10
      SpawnBySkillDecayPercent=10.000000
      bSpawnMonstersByChance=False
+     //swarm: small monsters added on top of a wave's normal spawns
+     bSwarmMode=True
+     bSwarmChance=25
+     MaxSwarmSize=8
+     bSwarmSameClass=True
+     SwarmSizeTolerance=10.0
      bAdaptiveMonsterScore=False
      AdaptiveMonsterBaseScore=5
      AdaptiveMonsterScoreScale=1.000000

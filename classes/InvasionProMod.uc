@@ -63,6 +63,8 @@ var() config int SwarmMultiplierChance;   //percent chance, rolled per swarm mon
 var() config int SwarmMaxPerWave;        //most swarms in one wave
 var() config int SwarmRepeatChance;      //percent chance, rolled for each extra swarm after the first, that another swarm is added
 var() config float SwarmMinCooldown;    //seconds that must pass between any two swarms in the same wave
+var() config float SwarmWindowStartPercent; //earliest point in the wave a swarm can spawn, as a percent of the wave's remaining time
+var() config float SwarmWindowEndPercent;   //latest point in the wave a swarm can spawn, as a percent of the wave's remaining time
 var() config array<string> SwarmExcludeMonsters; //monster classes (full package.class or short name) never picked for a swarm
 
 var HulkModeDriver HulkDriver;          //server-side growth/state driver
@@ -3723,7 +3725,7 @@ function float GetSwarmDamageScale(Monster M)
 	return 1.0;
 }
 
-//swarm: rolls the swarms for this wave and picks a random time in it (10%-60% of the wave) for each,
+//swarm: rolls the swarms for this wave and picks a random time in it (SwarmWindowStartPercent-SwarmWindowEndPercent of the wave) for each,
 //early enough that the wave-end cull doesn't kill it before it can fight.
 //The first swarm uses bSwarmChance; each extra one is rolled with SwarmRepeatChance, one after another, up to SwarmMaxPerWave.
 //Each extra swarm is rerolled until it is at least SwarmMinCooldown from every other swarm in the wave; if no spot is found the chain stops.
@@ -3749,7 +3751,7 @@ function PlanSwarm()
 		return;
 
 	SwarmSpawnTimes.Length = 1;
-	SwarmSpawnTimes[0] = Level.TimeSeconds + Duration * (0.1 + 0.5 * FRand());
+	SwarmSpawnTimes[0] = SwarmRandomTime(Duration);
 	for(i = 1; i < SwarmMaxPerWave; i++)
 	{
 		if(Rand(100) >= SwarmRepeatChance)
@@ -3757,7 +3759,7 @@ function PlanSwarm()
 		bPlaced = false;
 		for(Try = 0; Try < 10 && !bPlaced; Try++)
 		{
-			T = Level.TimeSeconds + Duration * (0.1 + 0.5 * FRand());
+			T = SwarmRandomTime(Duration);
 			bPlaced = SwarmTimeHasCooldown(T);
 		}
 		if(!bPlaced)
@@ -3765,6 +3767,19 @@ function PlanSwarm()
 		SwarmSpawnTimes.Length = SwarmSpawnTimes.Length + 1;
 		SwarmSpawnTimes[SwarmSpawnTimes.Length - 1] = T;
 	}
+}
+
+//swarm: a random spawn time inside the configured window of the wave's remaining Duration
+function float SwarmRandomTime(float Duration)
+{
+	local float StartPct;
+	local float EndPct;
+
+	StartPct = FClamp(SwarmWindowStartPercent, 0, 100) / 100;
+	EndPct = FClamp(SwarmWindowEndPercent, 0, 100) / 100;
+	if(EndPct < StartPct)
+		EndPct = StartPct;
+	return Level.TimeSeconds + Duration * (StartPct + (EndPct - StartPct) * FRand());
 }
 
 //swarm: true if a swarm at time T is at least SwarmMinCooldown from every swarm already planned for this wave
@@ -5668,6 +5683,8 @@ defaultproperties
      SwarmMaxPerWave=3
      SwarmRepeatChance=25
      SwarmMinCooldown=60.0
+     SwarmWindowStartPercent=10.0
+     SwarmWindowEndPercent=60.0
      SwarmHistorySize=10
      bAdaptiveMonsterScore=False
      AdaptiveMonsterBaseScore=5

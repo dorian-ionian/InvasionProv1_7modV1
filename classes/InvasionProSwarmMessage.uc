@@ -25,7 +25,9 @@ static function ClientReceive( PlayerController P, optional int Switch, optional
 	else
 		SwarmSound = Sound'InvasionProv1_7modV1.Swarm.SwarmAttacking4';
 
-	P.PlaySound(SwarmSound, SLOT_Talk, 2.0,,,,false);
+	//same playback as InvasionProLastManMessage so the swarm sound is as loud
+	if(P.ViewTarget != None)
+		P.ViewTarget.PlaySound(SwarmSound, SLOT_None, 384.0,,,,false);
 }
 
 defaultproperties

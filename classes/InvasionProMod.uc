@@ -62,6 +62,7 @@ var() config float SwarmDamageMultiplier; //damage boost for a swarm monster tha
 var() config int SwarmMultiplierChance;   //percent chance, rolled per swarm monster, that it gets the speed/health/damage multipliers
 var() config int SwarmMaxPerWave;        //most swarms in one wave
 var() config int SwarmRepeatChance;      //percent chance, rolled for each extra swarm after the first, that another swarm is added
+var() config float SwarmMinCooldown;    //seconds that must pass between any two swarms in the same wave
 var() config array<string> SwarmExcludeMonsters; //monster classes (full package.class or short name) never picked for a swarm
 
 var HulkModeDriver HulkDriver;          //server-side growth/state driver
@@ -3725,10 +3726,14 @@ function float GetSwarmDamageScale(Monster M)
 //swarm: rolls the swarms for this wave and picks a random time in it (10%-60% of the wave) for each,
 //early enough that the wave-end cull doesn't kill it before it can fight.
 //The first swarm uses bSwarmChance; each extra one is rolled with SwarmRepeatChance, one after another, up to SwarmMaxPerWave.
+//Each extra swarm is rerolled until it is at least SwarmMinCooldown from every other swarm in the wave; if no spot is found the chain stops.
 function PlanSwarm()
 {
 	local int i;
+	local int Try;
 	local float Duration;
+	local float T;
+	local bool bPlaced;
 
 	SwarmSpawnTimes.Length = 0;
 	if(Rand(100) >= bSwarmChance)
@@ -3749,9 +3754,30 @@ function PlanSwarm()
 	{
 		if(Rand(100) >= SwarmRepeatChance)
 			break;
-		SwarmSpawnTimes.Length = i + 1;
-		SwarmSpawnTimes[i] = Level.TimeSeconds + Duration * (0.1 + 0.5 * FRand());
+		bPlaced = false;
+		for(Try = 0; Try < 10 && !bPlaced; Try++)
+		{
+			T = Level.TimeSeconds + Duration * (0.1 + 0.5 * FRand());
+			bPlaced = SwarmTimeHasCooldown(T);
+		}
+		if(!bPlaced)
+			break;
+		SwarmSpawnTimes.Length = SwarmSpawnTimes.Length + 1;
+		SwarmSpawnTimes[SwarmSpawnTimes.Length - 1] = T;
 	}
+}
+
+//swarm: true if a swarm at time T is at least SwarmMinCooldown from every swarm already planned for this wave
+function bool SwarmTimeHasCooldown(float T)
+{
+	local int i;
+
+	for(i = 0; i < SwarmSpawnTimes.Length; i++)
+	{
+		if(Abs(T - SwarmSpawnTimes[i]) < SwarmMinCooldown)
+			return false;
+	}
+	return true;
 }
 
 //swarm: adds exactly MaxSwarmSize small monsters for this wave and announces it
@@ -5641,6 +5667,7 @@ defaultproperties
      SwarmMultiplierChance=25
      SwarmMaxPerWave=3
      SwarmRepeatChance=25
+     SwarmMinCooldown=60.0
      SwarmHistorySize=10
      bAdaptiveMonsterScore=False
      AdaptiveMonsterBaseScore=5

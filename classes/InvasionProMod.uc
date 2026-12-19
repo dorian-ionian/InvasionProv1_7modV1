@@ -3533,25 +3533,17 @@ function ProcessSwarmSpawns()
 function class<Monster> PickSwarmClass(float MaxRadius)
 {
 	local int h, Count, Pick;
-	local bool bUseFallback;
 	local class<Monster> Chosen;
 	local string ClassName;
 
-	for(h=0;h<class'InvasionProMonsterTable'.default.MonsterTable.Length;h++)
-	{
-		if(IsSwarmCandidate(h, MaxRadius, false))
-			Count++;
-	}
+	Count = SwarmCandidateCount(MaxRadius);
 
-	//only the class picked last time qualifies: fall back to it rather than skipping the swarm
-	if(Count <= 0)
+	//pool exhausted: forget the oldest pick until a class comes back, so the rotation keeps cycling
+	//through every monster instead of repeating one
+	while(Count <= 0 && RecentSwarmNames.Length > 0)
 	{
-		bUseFallback = true;
-		for(h=0;h<class'InvasionProMonsterTable'.default.MonsterTable.Length;h++)
-		{
-			if(IsSwarmCandidate(h, MaxRadius, true))
-				Count++;
-		}
+		RecentSwarmNames.Remove(0, 1);
+		Count = SwarmCandidateCount(MaxRadius);
 	}
 
 	if(Count <= 0)
@@ -3560,7 +3552,7 @@ function class<Monster> PickSwarmClass(float MaxRadius)
 	Pick = Rand(Count);
 	for(h=0;h<class'InvasionProMonsterTable'.default.MonsterTable.Length;h++)
 	{
-		if(IsSwarmCandidate(h, MaxRadius, bUseFallback))
+		if(IsSwarmCandidate(h, MaxRadius))
 		{
 			if(Pick == 0)
 			{
@@ -3577,9 +3569,21 @@ function class<Monster> PickSwarmClass(float MaxRadius)
 	return Chosen;
 }
 
-//swarm: true if table row h is small enough and not excluded.
-//Normal picks skip every recent swarm class; the fallback (bUseFallback) accepts only the class picked last time.
-function bool IsSwarmCandidate(int h, float MaxRadius, bool bUseFallback)
+//swarm: number of table rows that PickSwarmClass may choose right now
+function int SwarmCandidateCount(float MaxRadius)
+{
+	local int h, Count;
+
+	for(h=0;h<class'InvasionProMonsterTable'.default.MonsterTable.Length;h++)
+	{
+		if(IsSwarmCandidate(h, MaxRadius))
+			Count++;
+	}
+	return Count;
+}
+
+//swarm: true if table row h is small enough, not excluded, and not in RecentSwarmNames.
+function bool IsSwarmCandidate(int h, float MaxRadius)
 {
 	local float Radius;
 	local string ClassName;
@@ -3592,8 +3596,6 @@ function bool IsSwarmCandidate(int h, float MaxRadius, bool bUseFallback)
 	if(IsSwarmExcluded(ClassName))
 		return false;
 
-	if(bUseFallback)
-		return ClassName ~= GetLastSwarmName();
 	return !IsRecentSwarm(ClassName);
 }
 
@@ -3608,14 +3610,6 @@ function bool IsRecentSwarm(string ClassName)
 			return true;
 	}
 	return false;
-}
-
-//swarm: table name of the most recent swarm pick, "" if none recorded yet
-function string GetLastSwarmName()
-{
-	if(RecentSwarmNames.Length == 0)
-		return "";
-	return RecentSwarmNames[RecentSwarmNames.Length - 1];
 }
 
 //swarm: appends a pick to RecentSwarmNames, trims to SwarmHistorySize, and saves the INI

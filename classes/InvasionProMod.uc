@@ -54,6 +54,7 @@ var() config bool bSwarmMode;           //at wave start, may add a swarm of smal
 var() config int bSwarmChance;          //percent chance per wave (0-100) that a swarm is added
 var() config int MaxSwarmSize;          //monsters in each swarm
 var() config bool bSwarmSameClass;      //one monster class per swarm; off = each swarm monster picks a random small class
+var() config bool bSwarmNoPackageRepeat; //on = a swarm never picks a class from a package file used by a recent pick (relaxed when no other class fits)
 var() config float SwarmSizeTolerance;  //collision radius allowed above the smallest monster to count as small
 var() config array<int> SwarmWaveNumToExclude; //displayed wave numbers (1-based, as on the HUD) that never get a swarm
 var() config float SwarmSpeedMultiplier;  //speed boost for a swarm monster that passes the SwarmMultiplierChance roll
@@ -3596,7 +3597,10 @@ function bool IsSwarmCandidate(int h, float MaxRadius)
 	if(IsSwarmExcluded(ClassName))
 		return false;
 
-	return !IsRecentSwarm(ClassName);
+	if(IsRecentSwarm(ClassName))
+		return false;
+
+	return !(bSwarmNoPackageRepeat && IsRecentSwarmPackage(ClassName));
 }
 
 //swarm: true if ClassName appears anywhere in RecentSwarmNames
@@ -3610,6 +3614,36 @@ function bool IsRecentSwarm(string ClassName)
 			return true;
 	}
 	return false;
+}
+
+//swarm: true if ClassName's package file ("Pkg" of "Pkg.Class") is the package of any RecentSwarmNames entry.
+//Bare names with no package never match, so they don't block each other.
+function bool IsRecentSwarmPackage(string ClassName)
+{
+	local int i;
+	local string Pkg;
+
+	Pkg = SwarmPackageOf(ClassName);
+	if(Pkg == "")
+		return false;
+
+	for(i = 0; i < RecentSwarmNames.Length; i++)
+	{
+		if(Pkg ~= SwarmPackageOf(RecentSwarmNames[i]))
+			return true;
+	}
+	return false;
+}
+
+//swarm: the package part of a "Pkg.Class" name, or "" when there is none
+function string SwarmPackageOf(string ClassName)
+{
+	local int p;
+
+	p = InStr(ClassName, ".");
+	if(p < 0)
+		return "";
+	return Left(ClassName, p);
 }
 
 //swarm: appends a pick to RecentSwarmNames, trims to SwarmHistorySize, and saves the INI
@@ -5696,6 +5730,7 @@ defaultproperties
      SwarmWindowStartPercent=10.0
      SwarmWindowEndPercent=60.0
      SwarmHistorySize=10
+     bSwarmNoPackageRepeat=False
      bAdaptiveMonsterScore=False
      AdaptiveMonsterBaseScore=5
      AdaptiveMonsterScoreScale=1.000000

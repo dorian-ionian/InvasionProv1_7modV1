@@ -54,6 +54,9 @@ function bool IsFriendlySummon(Pawn P)
 //Refusing relevance here makes the actor destroy itself in PreBeginPlay, before it can act
 function bool CheckReplacement(Actor Other, out byte bSuperRelevant)
 {
+	if (Projectile(Other) != None && Monster(Projectile(Other).Instigator) != None && InvasionProMod(Level.Game) != None)
+		InvasionProMod(Level.Game).RecordProjectileMonster(Monster(Projectile(Other).Instigator));
+
 	if (Monster(Other) != None && IsFriendlySummon(Pawn(Other)))
 	{
 		bSuperRelevant = 0;

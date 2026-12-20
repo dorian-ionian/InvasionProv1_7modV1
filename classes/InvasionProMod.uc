@@ -74,6 +74,9 @@ var InvasionProWaveTimer WaveTimerActor; //replicated wave-time carrier for the 
 var array<float> SwarmSpawnTimes;       //Level.TimeSeconds at which each pending swarm of this wave spawns
 var config array<string> RecentSwarmNames; //MonsterClassNames (table names) of the most recent swarm picks, saved to the INI across matches; none of them is picked again until it ages out of SwarmHistorySize
 var() config int SwarmHistorySize;      //how many recent swarm picks are kept in RecentSwarmNames; classes in this list are not picked for a swarm
+var() config bool bLogProjectileMonsters; //record each monster class that fires its own projectiles into ProjectileMonsterLog
+var config array<string> ProjectileMonsterLog; //"Package.Class|matches" per monster class, saved to the INI across matches
+var array<string> ProjectileMonstersThisMatch; //classes already counted on this map, so each match adds at most one count
 var array<Monster> SwarmMonsters;       //live swarm monsters (exempt from hulk, scaled damage)
 var array<float> SwarmDamageScale;      //parallel to SwarmMonsters: damage multiplier rolled for that monster
 var bool bLastManBannerSent;             //LAST ONE ALIVE banner already shown for the current last-one state
@@ -3646,6 +3649,41 @@ function string SwarmPackageOf(string ClassName)
 	return Left(ClassName, p);
 }
 
+//projectile log: counts each monster class once per map that fires its own projectile, and saves the INI
+function RecordProjectileMonster(Monster M)
+{
+	local string CN;
+	local int i, p, Matches;
+
+	if(!bLogProjectileMonsters || M == None)
+		return;
+
+	CN = string(M.Class);
+	for(i=0;i<ProjectileMonstersThisMatch.Length;i++)
+	{
+		if(ProjectileMonstersThisMatch[i] ~= CN)
+			return;
+	}
+	ProjectileMonstersThisMatch.Length = ProjectileMonstersThisMatch.Length + 1;
+	ProjectileMonstersThisMatch[ProjectileMonstersThisMatch.Length - 1] = CN;
+
+	for(i=0;i<ProjectileMonsterLog.Length;i++)
+	{
+		p = InStr(ProjectileMonsterLog[i], "|");
+		if(p >= 0 && Left(ProjectileMonsterLog[i], p) ~= CN)
+		{
+			Matches = int(Mid(ProjectileMonsterLog[i], p + 1)) + 1;
+			ProjectileMonsterLog[i] = CN $ "|" $ string(Matches);
+			SaveConfig();
+			return;
+		}
+	}
+
+	ProjectileMonsterLog.Length = ProjectileMonsterLog.Length + 1;
+	ProjectileMonsterLog[ProjectileMonsterLog.Length - 1] = CN $ "|1";
+	SaveConfig();
+}
+
 //swarm: appends a pick to RecentSwarmNames, trims to SwarmHistorySize, and saves the INI
 function RecordSwarmPick(string ClassName)
 {
@@ -5731,6 +5769,7 @@ defaultproperties
      SwarmWindowEndPercent=60.0
      SwarmHistorySize=10
      bSwarmNoPackageRepeat=False
+     bLogProjectileMonsters=False
      bAdaptiveMonsterScore=False
      AdaptiveMonsterBaseScore=5
      AdaptiveMonsterScoreScale=1.000000

@@ -3649,7 +3649,7 @@ function string SwarmPackageOf(string ClassName)
 	return Left(ClassName, p);
 }
 
-//projectile log: counts each monster class once per map that fires its own projectile, and saves the INI
+//projectile log: counts each monster class once per map that fires its own projectile, adds it to SwarmExcludeMonsters, and saves the INI
 function RecordProjectileMonster(Monster M)
 {
 	local string CN;
@@ -3666,6 +3666,12 @@ function RecordProjectileMonster(Monster M)
 	}
 	ProjectileMonstersThisMatch.Length = ProjectileMonstersThisMatch.Length + 1;
 	ProjectileMonstersThisMatch[ProjectileMonstersThisMatch.Length - 1] = CN;
+
+	if(!IsSwarmExcluded(CN))
+	{
+		SwarmExcludeMonsters.Length = SwarmExcludeMonsters.Length + 1;
+		SwarmExcludeMonsters[SwarmExcludeMonsters.Length - 1] = CN;
+	}
 
 	for(i=0;i<ProjectileMonsterLog.Length;i++)
 	{

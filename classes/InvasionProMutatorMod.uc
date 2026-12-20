@@ -51,9 +51,21 @@ function bool IsFriendlySummon(Pawn P)
 	return false;
 }
 
+//TEMP DIAGNOSTIC (projectile log): confirms this mutator is in the chain
+function PostBeginPlay()
+{
+	Super.PostBeginPlay();
+	if (InvasionProMod(Level.Game) != None && InvasionProMod(Level.Game).bLogProjectileMonsters)
+		Log("InvasionPro: DEBUG InvasionProMutatorMod active", 'InvasionPro');
+}
+
 //Refusing relevance here makes the actor destroy itself in PreBeginPlay, before it can act
 function bool CheckReplacement(Actor Other, out byte bSuperRelevant)
 {
+	//TEMP DIAGNOSTIC (projectile log)
+	if (Projectile(Other) != None && InvasionProMod(Level.Game) != None && InvasionProMod(Level.Game).bLogProjectileMonsters)
+		Log("InvasionPro: DEBUG projectile " $ Other.Class $ " instigator " $ Projectile(Other).Instigator, 'InvasionPro');
+
 	if (Projectile(Other) != None && Monster(Projectile(Other).Instigator) != None && InvasionProMod(Level.Game) != None)
 		InvasionProMod(Level.Game).RecordProjectileMonster(Monster(Projectile(Other).Instigator));
 

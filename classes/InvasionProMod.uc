@@ -54,7 +54,8 @@ var() config bool bSwarmMode;           //at wave start, may add a swarm of smal
 var() config int bSwarmChance;          //percent chance per wave (0-100) that a swarm is added
 var() config int MaxSwarmSize;          //monsters in each swarm
 var() config bool bSwarmSameClass;      //one monster class per swarm; off = each swarm monster picks a random small class
-var() config bool bSwarmNoPackageRepeat; //on = a swarm never picks a class from a package file used by a recent pick (relaxed when no other class fits)
+var() config bool bSwarmNoPackageRepeat; //on = a swarm never picks a class from a package file used by one of the last SwarmPackageHistorySize picks (relaxed when no other class fits)
+var() config int SwarmPackageHistorySize; //how many of the most recent swarm picks block their package file when bSwarmNoPackageRepeat is on
 var() config float SwarmSizeTolerance;  //collision radius allowed above the smallest monster to count as small
 var() config array<int> SwarmWaveNumToExclude; //displayed wave numbers (1-based, as on the HUD) that never get a swarm
 var() config float SwarmSpeedMultiplier;  //speed boost for a swarm monster that passes the SwarmMultiplierChance roll
@@ -3619,18 +3620,23 @@ function bool IsRecentSwarm(string ClassName)
 	return false;
 }
 
-//swarm: true if ClassName's package file ("Pkg" of "Pkg.Class") is the package of any RecentSwarmNames entry.
+//swarm: true if ClassName's package file ("Pkg" of "Pkg.Class") is the package of one of the last SwarmPackageHistorySize RecentSwarmNames entries.
 //Bare names with no package never match, so they don't block each other.
 function bool IsRecentSwarmPackage(string ClassName)
 {
-	local int i;
+	local int i, Start;
 	local string Pkg;
 
 	Pkg = SwarmPackageOf(ClassName);
 	if(Pkg == "")
 		return false;
 
-	for(i = 0; i < RecentSwarmNames.Length; i++)
+	Start = RecentSwarmNames.Length - SwarmPackageHistorySize;
+	if(SwarmPackageHistorySize < 1)
+		Start = RecentSwarmNames.Length - 1;
+	if(Start < 0)
+		Start = 0;
+	for(i = Start; i < RecentSwarmNames.Length; i++)
 	{
 		if(Pkg ~= SwarmPackageOf(RecentSwarmNames[i]))
 			return true;
@@ -5775,6 +5781,7 @@ defaultproperties
      SwarmWindowEndPercent=60.0
      SwarmHistorySize=10
      bSwarmNoPackageRepeat=False
+     SwarmPackageHistorySize=1
      bLogProjectileMonsters=False
      bAdaptiveMonsterScore=False
      AdaptiveMonsterBaseScore=5

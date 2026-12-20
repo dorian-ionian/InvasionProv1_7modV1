@@ -51,24 +51,9 @@ function bool IsFriendlySummon(Pawn P)
 	return false;
 }
 
-//TEMP DIAGNOSTIC (projectile log): confirms this mutator is in the chain
-function PostBeginPlay()
-{
-	Super.PostBeginPlay();
-	if (InvasionProMod(Level.Game) != None && InvasionProMod(Level.Game).bLogProjectileMonsters)
-		Log("InvasionPro: DEBUG InvasionProMutatorMod active", 'InvasionPro');
-}
-
 //Refusing relevance here makes the actor destroy itself in PreBeginPlay, before it can act
 function bool CheckReplacement(Actor Other, out byte bSuperRelevant)
 {
-	//TEMP DIAGNOSTIC (projectile log)
-	if (Projectile(Other) != None && InvasionProMod(Level.Game) != None && InvasionProMod(Level.Game).bLogProjectileMonsters)
-		Log("InvasionPro: DEBUG projectile " $ Other.Class $ " instigator " $ Projectile(Other).Instigator, 'InvasionPro');
-
-	if (Projectile(Other) != None && Monster(Projectile(Other).Instigator) != None && InvasionProMod(Level.Game) != None)
-		InvasionProMod(Level.Game).RecordProjectileMonster(Monster(Projectile(Other).Instigator));
-
 	if (Monster(Other) != None && IsFriendlySummon(Pawn(Other)))
 	{
 		bSuperRelevant = 0;
@@ -184,6 +169,12 @@ function Tick(float DeltaTime)
 				if( Vehicle(A).Team != 1 )
 					Vehicle(A).SetTeamNum(1);
 			}
+		}
+		else if(Projectile(A) != None && Monster(Projectile(A).Instigator) != None && InvasionProMod(Level.Game) != None)
+		{
+			//Projectile log: CheckReplacement never sees projectiles in this mod, so
+			//scan them here. RecordProjectileMonster counts each class once per match.
+			InvasionProMod(Level.Game).RecordProjectileMonster(Monster(Projectile(A).Instigator));
 		}
 		else if(Monster(A) != None && Monster(A).Controller != None && Monster(A).PlayerReplicationInfo != None && InvasionProFriendlyMonsterReplicationInfo(Monster(A).PlayerReplicationInfo) == None && Monster(A).PlayerReplicationInfo.Class.Name != 'FriendlyPawnPlayerReplicationInfo')
 		{

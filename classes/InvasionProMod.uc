@@ -785,6 +785,20 @@ function bool IsMonsterController(Controller C)
 	return ( Right(CN, Len("VehicleMonsterController")) == "VehicleMonsterController" );
 }
 
+//BMR zombies: these three controllers extend ScriptedController, not
+//MonsterController, so IsMonsterController() is false for them. Exact class
+//names only, so other packages' controllers with the same names are unaffected.
+function bool IsBMRScriptedController(Controller C)
+{
+	local string CN;
+
+	if ( C == None )
+		return false;
+	CN = string(C.Class);
+	return ( CN == "BMR.ZombieController" || CN == "BMR.BruiserController"
+		|| CN == "BMR.InfestedController" );
+}
+
 //True for vehicle monster PAWNS: the on-foot driver (VehicleMonsterX) AND
 //the driven shell (VehicleMonsterVehX) - both start with "VehicleMonster"
 //(class-name match; this package compiles before VehicleMonstersV1 so no
@@ -3111,6 +3125,7 @@ function KillControllerlessMonsters(string Reason)
 			&& P.DrivenVehicle == None
 			&& (P.Controller == None || P.Controller.bDeleteMe || P.Controller.Pawn != P
 				|| (!IsMonsterController(P.Controller)
+					&& !IsBMRScriptedController(P.Controller)
 					&& !P.Controller.IsA('FriendlyMonsterController')
 					&& !P.Controller.IsA('PetController')
 					&& !P.Controller.IsA('SMPNaliFighterController')))

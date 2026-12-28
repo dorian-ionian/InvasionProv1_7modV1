@@ -63,6 +63,7 @@ var() config float SwarmHealthMultiplier; //health boost for a swarm monster tha
 var() config float SwarmDamageMultiplier; //damage boost for a swarm monster that passes the SwarmMultiplierChance roll
 var() config int SwarmMultiplierChance;   //percent chance, rolled per swarm monster, that it gets the speed/health/damage multipliers
 var() config int SwarmMaxPerWave;        //most swarms in one wave
+var() config int GlobalSwarmCap;         //most live swarm monsters at once across all swarms; a swarm is trimmed or skipped to stay under it
 var() config int SwarmRepeatChance;      //percent chance, rolled for each extra swarm after the first, that another swarm is added
 var() config float SwarmMinCooldown;    //seconds that must pass between any two swarms in the same wave
 var() config float SwarmWindowStartPercent; //earliest point in the wave a swarm can spawn, as a percent of the wave's remaining time
@@ -3920,6 +3921,11 @@ function SpawnSwarm()
 	Count = MaxSwarmSize;
 	if(Count < 1)
 		Count = 1;
+	//GlobalSwarmCap: live swarm monsters from earlier swarms count against it; negative = no cap
+	if(GlobalSwarmCap >= 0 && Count > GlobalSwarmCap - SwarmMonsters.Length)
+		Count = GlobalSwarmCap - SwarmMonsters.Length;
+	if(Count <= 0)
+		return;
 	if(bSwarmSameClass)
 		SwarmClass = PickSwarmClass(MaxRadius);
 
@@ -5797,6 +5803,7 @@ defaultproperties
      SwarmHistorySize=10
      bSwarmNoPackageRepeat=False
      SwarmPackageHistorySize=1
+     GlobalSwarmCap=100
      bLogProjectileMonsters=False
      bAdaptiveMonsterScore=False
      AdaptiveMonsterBaseScore=5
